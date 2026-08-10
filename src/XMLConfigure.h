@@ -21,10 +21,10 @@ public:
 	CVector m_vecRotate;
 	CVector m_vecPos;
 	CRGBA m_Color;
-	CCutsceneHand::Race m_Race;
-	CCutsceneHand::Gender m_Gender;
-	CCutsceneHand::Prop m_Prop;
-	CCutsceneHand::Stature m_Stature;
+	CCutsceneHandPS::Race m_Race;
+	CCutsceneHandPS::Gender m_Gender;
+	CCutsceneHandPS::Prop m_Prop;
+	CCutsceneHandPS::Stature m_Stature;
 
 	void Init();
 
@@ -38,7 +38,7 @@ class XMLConfigure
 	int m_nModelIndex;
 	std::string m_CutsceneName;
 	XmlLibrary::Element *m_curElemet;
-	CCutsceneHand::Handedness m_HandSide;
+	CCutsceneHandPS::Handedness m_HandSide;
 	HandState _handstate18;
 	HandState _handstate74;
 	HandState m_RightHand;
@@ -239,7 +239,7 @@ public:
 	void Character();
 	void Evaluate();
 
-	HandState &GetHand(CCutsceneHand::Handedness hand);
+	HandState &GetHand(CCutsceneHandPS::Handedness hand);
 
 	void HandSide(const XmlLibrary::AttributeVector *attributes);
 	void HandModel(const XmlLibrary::AttributeVector *attributes);

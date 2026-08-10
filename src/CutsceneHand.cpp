@@ -1,5 +1,12 @@
 #include "iii_anim.h"
 #include "XMLConfigure.h"
+#include "CTheScripts.h"
+#include "NodeName.h"
+#include "CWorld.h"
+#include "CCutsceneMgr.h"
+#include "CTxdStore.h"
+#include "CTimer.h"
+#include "CFileMgr.h"
 
 int useCutsceneHands = 1;
 
@@ -10,30 +17,7 @@ char *HAND_TXD_PATH = "anim\\CSHands.txd";
 WRAPPER void object_delete(void*) { EAXJMP(0x4BAEA0); }
 WRAPPER void *object_nw(unsigned int) { EAXJMP(0x4BAE70); }
 
-char &CTimer__m_CodePause = *(char*)0x95CDB1;
-
-CRunningScript *&CTheScripts__pActiveScripts = *(CRunningScript**)0x8E2BF4;
-
-WRAPPER void CWorld__Add(CEntity *entity) { EAXJMP(0x4AE930); }
-CCutsceneObject **CCutsceneMgr__ms_pCutsceneObjects = (CCutsceneObject **)0x862170;
-int &CCutsceneMgr__ms_numCutsceneObjs = *(int *)0x942FA4;
-char* CCutsceneMgr__ms_cutsceneName = (char*)0x70D9D0;
-char & CCutsceneMgr__ms_cutsceneProcessing = *(char*)0x95CD9F;
-
-WRAPPER CObject *AddCutsceneHead(CObject *object, int mi) { EAXJMP(0x404CD0); }
-WRAPPER int CCutsceneMgr__GetCutsceneTimeInMilleseconds() { EAXJMP(0x4051B0); }
-
-WRAPPER int CTxdStore__AddTxdSlot(char  const* name) { EAXJMP(0x5274E0)0; }
-WRAPPER void CTxdStore__RemoveTxdSlot(int index) { EAXJMP(0x527520); }
-WRAPPER char *CTxdStore__GetTxdName(int index) { EAXJMP(0x527590); }
-WRAPPER bool CTxdStore__LoadTxd(int index, char  const* filename) { EAXJMP(0x5276B0); }
-WRAPPER void CTxdStore__AddRef(int index) { EAXJMP(0x527930); }
-WRAPPER void CTxdStore__SetCurrentTxd(int index) { EAXJMP(0x5278C0); }
-WRAPPER int CTxdStore__FindTxdSlot(char  const* name) { EAXJMP(0x5275D0); }
-WRAPPER void CTxdStore__PushCurrentTxd() { EAXJMP(0x527900); }
-WRAPPER void CTxdStore__PopCurrentTxd() { EAXJMP(0x527910); }
-
-WRAPPER CBaseModelInfo *CModelInfo__GetModelInfo(char const *, int *) { EAXJMP(0x50B860); }
+CCutsceneObject** GetCutsceneObjects() { return injector::ReadMemory<CCutsceneObject**>(0x404CC3); }
 
 struct AtomicByNameData
 {
@@ -113,8 +97,12 @@ char *aHands[] =
 	"SRhand"
 };
 
-CCutsceneHand::HandInstance CCutsceneHand::Instances[MAX_CUTSCENEPEDS][MAX_HANDS];
+std::vector<CCutsceneHandPS::HandInstance> CCutsceneHandPS::HandInstance::Instances[MAX_HANDS];
 
+CCutsceneHandPS::HandInstance& CCutsceneHandPS::GetHand(int32 pedIndex, int32 handIndex)
+{
+	return CCutsceneHandPS::HandInstance::GetHandInstances(handIndex)[pedIndex];
+}
 
 template <typename T> void * func2ptr(T o)
 {
@@ -125,31 +113,27 @@ template <typename T> void * func2ptr(T o)
 
 void *_CCutsceneHand_vtable[]  =
 {
-	func2ptr(&CCutsceneHand::hand_virtual_dtor),
+	func2ptr(&CCutsceneHandPS::hand_virtual_dtor),
 	(void *)0x4951F0,
 	(void *)0x4954B0,
-	func2ptr(&CCutsceneHand::SetModelIndex),
+	func2ptr(&CCutsceneHandPS::SetModelIndex),
 	(void *)0x473E90,
-	func2ptr(&CCutsceneHand::CreateRwObject),
-	func2ptr(&CCutsceneHand::DeleteRwObject),
+	func2ptr(&CCutsceneHandPS::CreateRwObject),
+	func2ptr(&CCutsceneHandPS::DeleteRwObject),
 	(void *)0x495150,
-	func2ptr(&CCutsceneHand::ProcessControl),
+	func2ptr(&CCutsceneHandPS::ProcessControl),
 	(void *)0x4961A0,
 	(void *)0x496F10,
 	(void *)0x4BBDA0,
-	func2ptr(&CCutsceneHand::PreRender),
-	func2ptr(&CCutsceneHand::Render),
+	func2ptr(&CCutsceneHandPS::PreRender),
+	func2ptr(&CCutsceneHandPS::Render),
 	(void *)0x4A7E70,
 	(void *)0x4A7F00,
 	(void *)0x405940,
 	(void *)0x49F790
 };
 
-
-WRAPPER int CFileMgr__LoadFile(const char *path, char *buf, int size, const char *mode) { EAXJMP(0x479090); }
-
-
-void CCutsceneHand::Init()
+void CCutsceneHandPS::Init()
 {
 	const char *curfilename = "";
 	printf("CCutsceneHand::Init\n");
@@ -174,7 +158,7 @@ void CCutsceneHand::Init()
 				errors |= handDefs[g][r][h].clump == NULL;
 				assert(handDefs[g][r][h].clump);
 
-				printf("RpClumpStreamRead: 0x%X, %s\n", handDefs[g][r][h].clump, curfilename);
+				printf("RpClumpStreamRead: 0x%X, %s\n", (uintptr)handDefs[g][r][h].clump, curfilename);
 			}
 		}
 	}
@@ -191,7 +175,7 @@ void CCutsceneHand::Init()
 			errors |= stickDefs[p][h].clump == NULL;
 			assert(stickDefs[p][h].clump);
 
-			printf("RpClumpStreamRead: 0x%X, %s\n", stickDefs[p][h].clump, curfilename);
+			printf("RpClumpStreamRead: 0x%X, %s\n", (uintptr)stickDefs[p][h].clump, curfilename);
 		}
 	}
 
@@ -206,7 +190,7 @@ void CCutsceneHand::Init()
 			errors |= handAnimDefs[g][h].anim == NULL;
 			assert(handAnimDefs[g][h].anim);
 
-			printf("RpHAnimAnimationStreamRead: 0x%X, 0x%X %d %f %s\n", handAnimDefs[g][h].anim, handAnimDefs[g][h].anim->pFrames, handAnimDefs[g][h].anim->numFrames, handAnimDefs[g][h].anim->duration, curfilename);
+			printf("RpHAnimAnimationStreamRead: 0x%X, 0x%X %d %f %s\n", (uintptr)handAnimDefs[g][h].anim, (uintptr)handAnimDefs[g][h].anim->pFrames, handAnimDefs[g][h].anim->numFrames, handAnimDefs[g][h].anim->duration, curfilename);
 		}
 	}
 
@@ -230,28 +214,28 @@ noanim:
 	exit(1);
 }
 
-void CCutsceneHand::SetupTxd()
+void CCutsceneHandPS::SetupTxd()
 {
-	int slot = CTxdStore__FindTxdSlot(HAND_TXDSLOT_NAME);
+	int slot = CTxdStore::FindTxdSlot(HAND_TXDSLOT_NAME);
 	if(slot == -1)
-		slot = CTxdStore__AddTxdSlot(HAND_TXDSLOT_NAME);
+		slot = CTxdStore::AddTxdSlot(HAND_TXDSLOT_NAME);
 
-	CTxdStore__LoadTxd(slot, HAND_TXD_PATH);
-	CTxdStore__AddRef(slot);
-	CTxdStore__SetCurrentTxd(slot);
+	CTxdStore::LoadTxd(slot, HAND_TXD_PATH);
+	CTxdStore::AddRef(slot);
+	CTxdStore::SetCurrentTxd(slot);
 }
 
-void CCutsceneHand::DestroyTxd()
+void CCutsceneHandPS::DestroyTxd()
 {
-	int slut = CTxdStore__FindTxdSlot(HAND_TXDSLOT_NAME);
+	int slut = CTxdStore::FindTxdSlot(HAND_TXDSLOT_NAME);
 	if(slut != -1)
-		CTxdStore__RemoveTxdSlot(slut);
+		CTxdStore::RemoveTxdSlot(slut);
 }
 
 static XmlLibrary::Parser *g_parser = NULL;
 static XmlLibrary::Element *g_element = NULL;
 
-void CCutsceneHand::InitXML()
+void CCutsceneHandPS::InitXML()
 {
 	printf("CCutsceneHand::InitXML\n");
 
@@ -262,7 +246,7 @@ void CCutsceneHand::InitXML()
 
 		if(xml_buff){
 			int ret;
-			ret = CFileMgr__LoadFile("data\\CutsceneHands.xml", xml_buff, xml_buff_size, "r");
+			ret = CFileMgr::LoadTextFile("data\\CutsceneHands.xml", (unsigned char*)xml_buff, xml_buff_size, "r");
 			if(ret < 0){
 				useCutsceneHands = 0;
 				delete[] xml_buff;
@@ -276,7 +260,7 @@ void CCutsceneHand::InitXML()
 	}
 }
 
-void CCutsceneHand::CleanUp()
+void CCutsceneHandPS::CleanUp()
 {
 	printf("CCutsceneHand::CleanUp\n");
 	if(!useCutsceneHands)
@@ -288,7 +272,7 @@ void CCutsceneHand::CleanUp()
 				RpHAnimAnimationDestroy(handAnimDefs[g][h].anim);
 				handAnimDefs[g][h].anim = NULL;
 			}
-			printf("RpHAnimAnimationDestroy: 0x%X, %s\n", handAnimDefs[g][h].anim, handAnimDefs[g][h].animFile);
+			printf("RpHAnimAnimationDestroy: 0x%X, %s\n", (uintptr)handAnimDefs[g][h].anim, handAnimDefs[g][h].animFile);
 		}
 	}
 
@@ -299,7 +283,7 @@ void CCutsceneHand::CleanUp()
 					RpClumpDestroy(handDefs[g][r][h].clump);
 					handDefs[g][r][h].clump = NULL;
 				}
-				printf("RpClumpDestroy: 0x%X, %s\n", handDefs[g][r][h].clump, handDefs[g][r][h].fileName);
+				printf("RpClumpDestroy: 0x%X, %s\n", (uintptr)handDefs[g][r][h].clump, handDefs[g][r][h].fileName);
 			}
 		}
 	}
@@ -310,7 +294,7 @@ void CCutsceneHand::CleanUp()
 				RpClumpDestroy(stickDefs[p][h].clump);
 				stickDefs[p][h].clump = NULL;
 			}
-			printf("RpClumpDestroy: 0x%X, %s\n", stickDefs[p][h].clump, stickDefs[p][h].fileName);
+			printf("RpClumpDestroy: 0x%X, %s\n", (uintptr)stickDefs[p][h].clump, stickDefs[p][h].fileName);
 		}
 	}
 
@@ -324,7 +308,7 @@ void CCutsceneHand::CleanUp()
 	}
 }
 
-void CCutsceneHand::HandInstance::Initialise()
+void CCutsceneHandPS::HandInstance::Initialise()
 {
 	m_fAnimTime = 0.0f;
 
@@ -350,11 +334,17 @@ void CCutsceneHand::HandInstance::Initialise()
 	m_Prop = PROP_NONE;
 }
 
-void CCutsceneHand::InitialiseCharacters()
+void CCutsceneHandPS::InitialiseCharacters()
 {
-	for(int p = 0; p < MAX_CUTSCENEPEDS; p++)
-		for(int h = 0; h < MAX_HANDS; h++)
-			Instances[p][h].Initialise();
+	int32 maxPedModels = 0;
+	for (int i = 0; i < CModelInfo::ms_modelInfoCount; i++) {
+		CBaseModelInfo* mi = CModelInfo::GetModelInfo(i);
+		if (mi && (mi->m_nType == MODEL_INFO_PED))
+			maxPedModels = i;
+	}
+
+	for(int h = 0; h < MAX_HANDS; h++)
+		HandInstance::GetHandInstances(h).resize(maxPedModels + 1, CCutsceneHandPS::HandInstance());
 }
 
 RwObject*
@@ -386,27 +376,28 @@ SetAtomicVisibility(RwFrame *frame, bool visible)
 		RwFrameForAllObjects(frame, hideAtomicCB, NULL);
 }
 
-CCutsceneHand *CCutsceneHand::hand_ctor(CObject *object, Handedness hand)
+CCutsceneHandPS *CCutsceneHandPS::hand_ctor(CObject *object, Handedness hand)
 {
 	ctor(); // CCutsceneObject
-	vtable = _CCutsceneHand_vtable;
+	//vtable = _CCutsceneHand_vtable;
+	SetVTable((CPlaceable*)this, _CCutsceneHand_vtable);
 
 	ObjectExt *ext = getExt();
 	ext->m_bIsSkinned = false;
-	ext->m_pObject = (CCutsceneObject *)object;
+	ext->m_pObject = (CCutsceneObjectPS *)object;
 	ext->m_Hand = hand;
-	ext->m_nPedIndex = GetIdForCharacter(object->nModelIndex);
-	Instances[ext->m_nPedIndex][ext->m_Hand].Initialise();
+	ext->m_nPedIndex = object->m_nModelIndex;
+	GetHand(ext->m_nPedIndex, ext->m_Hand).Initialise();
 
-	char *name = ((CBaseModelInfo *)CModelInfo::ms_modelInfoPtrs[object->nModelIndex])->name;
+	char *name = ((CBaseModelInfoPS *)CModelInfo::GetModelInfo(object->m_nModelIndex))->GetModelName();
 
-	strncpy(Instances[ext->m_nPedIndex][ext->m_Hand].m_aName, name, 15);
+	strncpy(GetHand(ext->m_nPedIndex, ext->m_Hand).m_aName, name, 15);
 
-	ext->m_bIsSkinned = IsClumpSkinned(object->clump) != NULL;
+	ext->m_bIsSkinned = IsClumpSkinned(object->m_pRwClump) != NULL;
 	if(!ext->m_bIsSkinned){
-		AnimBlendFrameData *frameData = RpAnimBlendClumpFindFrame(object->clump, aHands[ext->m_Hand]);
+		AnimBlendFrameData *frameData = RpAnimBlendClumpFindFramePS(object->m_pRwClump, aHands[ext->m_Hand]);
 
-		ext->m_pHandFrame = frameData->frame;
+		ext->m_pHandFrame = frameData->m_pFrame;
 
 		// hide regular hands
 		// TODO: this may not be what we want. but this whole code is a mess.
@@ -417,12 +408,12 @@ CCutsceneHand *CCutsceneHand::hand_ctor(CObject *object, Handedness hand)
 		atomicData.atomic = NULL;
 		atomicData.name[0] = '\0';
 
-		Race race = Instances[ext->m_nPedIndex][ext->m_Hand].m_Race;
-		Prop prop = Instances[ext->m_nPedIndex][ext->m_Hand].m_Prop;
-		Gender gender = Instances[ext->m_nPedIndex][ext->m_Hand].m_Gender;
+		Race race = GetHand(ext->m_nPedIndex, ext->m_Hand).m_Race;
+		Prop prop = GetHand(ext->m_nPedIndex, ext->m_Hand).m_Prop;
+		Gender gender = GetHand(ext->m_nPedIndex, ext->m_Hand).m_Gender;
 
 		char *atomicName = NULL;
-		if(Instances[ext->m_nPedIndex][ext->m_Hand].m_Prop == PROP_STICK)
+		if(GetHand(ext->m_nPedIndex, ext->m_Hand).m_Prop == PROP_STICK)
 			atomicName = stickDefs[prop][ext->m_Hand].atomicName;
 		else
 			atomicName = handDefs[gender][race][ext->m_Hand].atomicName;
@@ -431,10 +422,10 @@ CCutsceneHand *CCutsceneHand::hand_ctor(CObject *object, Handedness hand)
 
 		//wtf ? where is FindHandAtomicByName ?
 
-		Instances[ext->m_nPedIndex][ext->m_Hand].m_pAtomic = atomicData.atomic;
+		GetHand(ext->m_nPedIndex, ext->m_Hand).m_pAtomic = atomicData.atomic;
 
-		if(Instances[ext->m_nPedIndex][ext->m_Hand].m_pAtomic)
-			RpAtomicSetFlags(Instances[ext->m_nPedIndex][ext->m_Hand].m_pAtomic, RpAtomicGetFlags(Instances[ext->m_nPedIndex][ext->m_Hand].m_pAtomic) & rpATOMICRENDER);
+		if(GetHand(ext->m_nPedIndex, ext->m_Hand).m_pAtomic)
+			RpAtomicSetFlags(GetHand(ext->m_nPedIndex, ext->m_Hand).m_pAtomic, RpAtomicGetFlags(GetHand(ext->m_nPedIndex, ext->m_Hand).m_pAtomic) & rpATOMICRENDER);
 
 	}else{
 		if(ext->m_pObject){
@@ -445,30 +436,33 @@ CCutsceneHand *CCutsceneHand::hand_ctor(CObject *object, Handedness hand)
 		}
 	}
 
-	CTxdStore__PushCurrentTxd();
-	int slot = CTxdStore__FindTxdSlot(HAND_TXDSLOT_NAME);
-	CTxdStore__SetCurrentTxd(slot);
+	CTxdStore::PushCurrentTxd();
+	int slot = CTxdStore::FindTxdSlot(HAND_TXDSLOT_NAME);
+	CTxdStore::SetCurrentTxd(slot);
 	CreateRwObject();
-	CTxdStore__PopCurrentTxd();
+	CTxdStore::PopCurrentTxd();
 
 	return this;
 }
 
-void CCutsceneHand::handdtor()
+void CCutsceneHandPS::handdtor()
 {
-	vtable = _CCutsceneHand_vtable;
+	//vtable = _CCutsceneHand_vtable;
+	SetVTable((CPlaceable*)this, _CCutsceneHand_vtable);
 	DeleteRwObject();
-	Instances[getExt()->m_nPedIndex][getExt()->m_Hand].Initialise();
+	GetHand(getExt()->m_nPedIndex, getExt()->m_Hand).Initialise();
+
 	dtor(); // CCutsceneObject
 }
 
-CCutsceneHand *CCutsceneHand::hand_virtual_dtor(char flag)
+CCutsceneHandPS *CCutsceneHandPS::hand_virtual_dtor(char flag)
 {
 	if(this){
 		if(flag & 2)
-			destroy_array(this, &CCutsceneHand::handdtor);
+			destroy_array(this, &CCutsceneHandPS::handdtor);
 		else{
-			vtable = _CCutsceneHand_vtable;
+			//vtable = _CCutsceneHand_vtable;
+			SetVTable((CPlaceable*)this, _CCutsceneHand_vtable);
 			dtor(); // CCutsceneObject
 			if(flag & 1)
 				object_delete(this);
@@ -478,172 +472,179 @@ CCutsceneHand *CCutsceneHand::hand_virtual_dtor(char flag)
 	return this;
 }
 
-void CCutsceneHand::SetModelIndex(unsigned int mi)
+void CCutsceneHandPS::SetModelIndex(unsigned int mi)
 {
-	nModelIndex = mi;
+	m_nModelIndex = mi;
 }
 
-void CCutsceneHand::CreateRwObject()
+void CCutsceneHandPS::CreateRwObject()
 {
 	ObjectExt *ext = getExt();
 	SetSkinnedModel(ext->m_nPedIndex,
 					(Handedness)ext->m_Hand,
-					Instances[ext->m_nPedIndex][ext->m_Hand].m_Gender,
-					Instances[ext->m_nPedIndex][ext->m_Hand].m_Race,
-					Instances[ext->m_nPedIndex][ext->m_Hand].m_Stature,
-					Instances[ext->m_nPedIndex][ext->m_Hand].m_Prop );
+					GetHand(ext->m_nPedIndex, ext->m_Hand).m_Gender,
+					GetHand(ext->m_nPedIndex, ext->m_Hand).m_Race,
+					GetHand(ext->m_nPedIndex, ext->m_Hand).m_Stature,
+					GetHand(ext->m_nPedIndex, ext->m_Hand).m_Prop );
 }
 
-void CCutsceneHand::DeleteRwObject()
+void CCutsceneHandPS::DeleteRwObject()
 {
-	if(clump){
-		matrix.Detach();
+	if(GetClump()){
+		m_matrix.Detach();
 
-		if(RwObjectGetType(clump) == rpCLUMP)
-			RpClumpDestroy(clump);
-		clump = NULL;
+		if(RwObjectGetType(GetClump()) == rpCLUMP)
+			RpClumpDestroy(GetClump());
+		m_pRwObject = NULL;
 	}
 }
 
-void CCutsceneHand::ProcessControl()
+void CCutsceneHandPS::ProcessControl()
 {
 	ObjectExt *ext = getExt();
+
 	if(!ext->m_bIsSkinned){
 		ConfigureForCharacter(ext->m_nPedIndex);
+		
+		RwMatrixSetIdentity(&m_matrix);
 
-		RwMatrixSetIdentity(&matrix.matrix);
-
-		CMatrix mat1, mat2;
-		mat1.ctor(RwFrameGetLTM(ext->m_pHandFrame), false);
-		CMatrix::mult(&mat2, &mat1, &this->matrix);
-		this->matrix.assign(&mat2);
-		mat2.dtor();
-		mat1.dtor();
+		//CMatrix mat1, mat2;
+		//mat1 = CMatrix(RwFrameGetLTM(ext->m_pHandFrame), false);
+		//CMatrix::mult(&mat2, &mat1, &this->matrix);
+		//this->matrix.assign(&mat2);
+		m_matrix = CMatrix(RwFrameGetLTM(ext->m_pHandFrame), false) * m_matrix;
 	}else{
 		ConfigureForCharacter(ext->m_nPedIndex);
 
-		ext->m_pObject->UpdateRpHAnim();
+		ext->m_pObject->EntityPS()->UpdateRpHAnim();
 		ext->m_pObject->UpdateRwFrame();
 
-		RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(ext->m_pObject->clump);
-		int idx = RpHAnimIDGetIndex(hier, ext->m_Hand == HANDEDNESS_RIGHT ? BONE_SRhand : BONE_SLhand);
-		RwMatrix *ltm = &RpHAnimHierarchyGetMatrixArray(hier)[idx];
+		RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(ext->m_pObject->GetClump());
+		int idx = RpHAnimIDGetIndexPS(hier, ext->m_Hand == HANDEDNESS_RIGHT ? BONE_SRhand : BONE_SLhand);
+		if (idx < 0)
+			return;
+		RwMatrix *ltm = &RpHAnimHierarchyGetMatrixArrayPS(hier)[idx];
 
-		if(RwV3dLength(&ltm->pos) > 100.0f){
+		if(RwV3dLength(&ltm->pos) > 100.0f){ // wtf
 			CMatrix mat1, mat2;
-			RwMatrixSetIdentity(&matrix.matrix);
+			RwMatrixSetIdentity(&m_matrix);
 
-			mat1.ctor(ltm, false);
-			CMatrix::mult(&mat2, &mat1, &this->matrix);
-			this->matrix.assign(&mat2);
-			mat2.dtor();
-			mat1.dtor();
+			//mat1 = CMatrix(ltm);
+			//mat1.ctor(ltm, false);
+			//CMatrix::mult(&mat2, &mat1, &this->matrix);
+			//this->matrix.assign(&mat2);
+			m_matrix = CMatrix(ltm, false) * m_matrix;
 		}
 	}
 
-
-	if(Instances[ext->m_nPedIndex][ext->m_Hand].m_pAtomic){
-		RpHAnimHierarchy *hier = RpSkinAtomicGetHAnimHierarchy(Instances[ext->m_nPedIndex][ext->m_Hand].m_pAtomic);
+	HandInstance& hand = GetHand(ext->m_nPedIndex, ext->m_Hand);
+	if(hand.m_pAtomic){
+		RpHAnimHierarchy *hier = RpSkinAtomicGetHAnimHierarchy(hand.m_pAtomic);
 		assert(hier);
-		RpHAnimHierarchySetCurrentAnimTime(hier, Instances[ext->m_nPedIndex][ext->m_Hand].m_fAnimTime);
+		RpHAnimHierarchySetCurrentAnimTime(hier, hand.m_fAnimTime);
 		RpHAnimHierarchyUpdateMatrices(hier);
 	}
 
-
-	((CCutsceneObject*)this)->ProcessControl();
+	((CCutsceneObjectPS*)this)->ProcessControl();
 }
 
-void CCutsceneHand::PreRender()
+void CCutsceneHandPS::PreRender()
 {
-	((CEntity*)this)->PreRender();
+	//((CEntityPS*)this)->PreRender();
+	plugin::CallMethod<0x474350, CEntity*>(this);
 }
 
-void CCutsceneHand::Render()
+void CCutsceneHandPS::Render()
 {
 	ObjectExt *ext = getExt();
-	if(!Instances[ext->m_nPedIndex][ext->m_Hand].m_bHasHands)
+	HandInstance& hand = GetHand(ext->m_nPedIndex, ext->m_Hand);
+	if(!hand.m_bHasHands)
 		return;
-	if(Instances[ext->m_nPedIndex][ext->m_Hand].m_pAtomic) //check it
-		RpMaterialSetColor(RpGeometryGetMaterial(RpAtomicGetGeometry(Instances[ext->m_nPedIndex][ext->m_Hand].m_pAtomic), 0), (RwRGBA *)&Instances[ext->m_nPedIndex][ext->m_Hand].m_Color);
+	if(hand.m_pAtomic) //check it
+		RpMaterialSetColor(RpGeometryGetMaterial(RpAtomicGetGeometry(hand.m_pAtomic), 0), (RwRGBA *)&hand.m_Color);
 
-	RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(ext->m_pObject->clump);
+	RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(ext->m_pObject->GetClump());
 	if(hier)
 		RpHAnimHierarchyUpdateMatrices(hier);
 	// not needed...
-	//int idx = RpHAnimIDGetIndex(hier, ext->m_Hand == HANDEDNESS_RIGHT ? BONE_SRhand : BONE_SLhand);
-	//RwMatrix *ltm = RpHAnimHierarchyGetMatrixArray(hier);
+	//int idx = RpHAnimIDGetIndexPS(hier, ext->m_Hand == HANDEDNESS_RIGHT ? BONE_SRhand : BONE_SLhand);
+	//RwMatrix *ltm = RpHAnimHierarchyGetMatrixArrayPS(hier);
 
 	UpdateSkin();
 	UpdateRwFrame();
 
-	hier = RpSkinAtomicGetHAnimHierarchy(GetFirstAtomic(clump));
+	hier = RpSkinAtomicGetHAnimHierarchy(GetFirstAtomic(GetClump()));
 	assert(hier);
 	RpHAnimHierarchyUpdateMatrices(hier);
 
-	((CObject*)this)->Render();
+	//((CObject*)this)->Render();
+	plugin::CallMethod<0x4BB1E0, CObject*>(this);
 }
 
-RwMatrix *CCutsceneHand::GetBoneMatrix(RpClump *clump, int bone)
+RwMatrix *CCutsceneHandPS::GetBoneMatrix(RpClump *clump, int bone)
 {
 	RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(clump);
 	if(hier){
-		int idx = RpHAnimIDGetIndex(hier, bone);
+		int idx = RpHAnimIDGetIndexPS(hier, bone);
 	
 		if(idx < 0)
 			return NULL;
 		else
-			return &RpHAnimHierarchyGetMatrixArray(hier)[idx];
+			return &RpHAnimHierarchyGetMatrixArrayPS(hier)[idx];
 	}else{
 		RwObjectAssociation assoc;
 		assoc.name = (char*)ConvertBoneTag2BoneName(bone);
 		assoc.out = NULL;
-		CClumpModelInfo::FindFrameFromNameCB(RpClumpGetFrame(clump), &assoc);
+		CClumpModelInfoPS::FindFrameFromNameCB(RpClumpGetFrame(clump), &assoc);
 		if(assoc.out)
 			return RwFrameGetLTM(assoc.out);
 		return NULL;
 	}
 }
 
-void CCutsceneHand::CopyBoneMatrix(RpClump *clump, int bone, RwMatrix *out)
+void CCutsceneHandPS::CopyBoneMatrix(RpClump *clump, int bone, RwMatrix *out)
 {
 	if(GetBoneMatrix(clump, bone) != NULL)
 		RwMatrixCopy(out, GetBoneMatrix(clump, bone));
 }
 
-void CCutsceneHand::UpdateSkin()
+void CCutsceneHandPS::UpdateSkin()
 {
 	ObjectExt *ext = getExt();
+	HandInstance& hand = GetHand(ext->m_nPedIndex, ext->m_Hand);
+
 	if(!ext->m_bIsSkinned){
-		RwMatrixSetIdentity(&matrix.matrix);
+		RwMatrixSetIdentity(&m_matrix);
 
 		CMatrix mat1, mat2;
-		mat1.ctor(RwFrameGetLTM(ext->m_pHandFrame), false);
-		CMatrix::mult(&mat2, &mat1, &this->matrix);
-		this->matrix.assign(&mat2);
-		mat2.dtor();
-		mat1.dtor();
+		//mat1.ctor(RwFrameGetLTM(ext->m_pHandFrame), false);
+		//CMatrix::mult(&mat2, &mat1, &this->matrix);
+		//this->matrix.assign(&mat2);
+		//mat2.dtor();
+		//mat1.dtor();
+		m_matrix = CMatrix(RwFrameGetLTM(ext->m_pHandFrame), false) * m_matrix;
 	}else{
-		RwMatrixSetIdentity(&matrix.matrix);
+		RwMatrixSetIdentity(&m_matrix);
 
-		RwMatrix *b = GetBoneMatrix(ext->m_pObject->clump, ext->m_Hand == HANDEDNESS_RIGHT ? BONE_SRhand : BONE_SLhand );
+		RwMatrix *b = GetBoneMatrix(ext->m_pObject->GetClump(), ext->m_Hand == HANDEDNESS_RIGHT ? BONE_SRhand : BONE_SLhand );
 		if( b != NULL){
-			CMatrix mat1, mat2;
-			mat1.ctor(b, false);
-			CMatrix::mult(&mat2, &mat1, &this->matrix);
-			this->matrix.assign(&mat2);
-			mat2.dtor();
-			mat1.dtor();
+			//CMatrix mat1, mat2;
+			//mat1.ctor(b, false);
+			//CMatrix::mult(&mat2, &mat1, &this->matrix);
+			//this->matrix.assign(&mat2);
+			//mat2.dtor();
+			//mat1.dtor();
+
+			m_matrix = CMatrix(b, false) * m_matrix;
 		}
 	}
 
 	RwV3d pos;
 	RwMatrix mat;
 
-	pos.x = Instances[ext->m_nPedIndex][ext->m_Hand].m_vecPos.x;
-	pos.y = Instances[ext->m_nPedIndex][ext->m_Hand].m_vecPos.y;
-	pos.z = Instances[ext->m_nPedIndex][ext->m_Hand].m_vecPos.z;
+	pos = hand.m_vecPos;
 
-	CopyBoneMatrix(ext->m_pObject->clump, ext->m_Hand == HANDEDNESS_RIGHT ? BONE_Slowerarmr : BONE_Slowerarml, &mat);
+	CopyBoneMatrix(ext->m_pObject->GetClump(), ext->m_Hand == HANDEDNESS_RIGHT ? BONE_Slowerarmr : BONE_Slowerarml, &mat);
 
 	mat.pos.x = 0.0f; mat.pos.y = 0.0f; mat.pos.z = 0.0f;
 
@@ -651,49 +652,48 @@ void CCutsceneHand::UpdateSkin()
 
 	RwV3dTransformVectors(&pos, &pos, 1, &mat);
 
-	RwMatrixTranslate(&RpClumpGetFrame(clump)->modelling, &pos, rwCOMBINEPOSTCONCAT);
+	RwMatrixTranslate(&RpClumpGetFrame(GetClump())->modelling, &pos, rwCOMBINEPOSTCONCAT);
 
-	RwMatrixScale(&RpClumpGetFrame(clump)->modelling, (RwV3d *)&Instances[ext->m_nPedIndex][ext->m_Hand].m_vecScale, rwCOMBINEPRECONCAT);
+	RwMatrixScale(&RpClumpGetFrame(GetClump())->modelling, (RwV3d *)&hand.m_vecScale, rwCOMBINEPRECONCAT);
 
-	this->matrix.Update();
+	this->m_matrix.Update();
 
-	if(Instances[ext->m_nPedIndex][ext->m_Hand].m_pAtomic)
-		RpHAnimHierarchyUpdateMatrices(RpSkinAtomicGetHAnimHierarchy(Instances[ext->m_nPedIndex][ext->m_Hand].m_pAtomic));
+	if(hand.m_pAtomic)
+		RpHAnimHierarchyUpdateMatrices(RpSkinAtomicGetHAnimHierarchy(hand.m_pAtomic));
 }
 
-void CCutsceneHand::SetSkinnedModel(int pedIndex, Handedness hand, Gender gender, Race race, Stature stature, Prop prop)
+void CCutsceneHandPS::SetSkinnedModel(int pedIndex, Handedness hand, Gender gender, Race race, Stature stature, Prop prop)
 {
-	if ( clump
-		&& Instances[pedIndex][hand].m_Gender == gender
-		&& Instances[pedIndex][hand].m_Race == race
-		&& Instances[pedIndex][hand].m_Prop == prop
-		&& Instances[pedIndex][hand].m_Stature == stature )
+	if (this->m_pRwClump
+		&& GetHand(pedIndex, hand).m_Gender == gender
+		&& GetHand(pedIndex, hand).m_Race == race
+		&& GetHand(pedIndex, hand).m_Prop == prop
+		&& GetHand(pedIndex, hand).m_Stature == stature )
 	{
 		return;
 	}
 
+	GetHand(pedIndex, hand).m_Gender = gender;
+	GetHand(pedIndex, hand).m_Race = race;
+	GetHand(pedIndex, hand).m_Prop = prop;
+	GetHand(pedIndex, hand).m_Stature = stature;
 
-	Instances[pedIndex][hand].m_Gender = gender;
-	Instances[pedIndex][hand].m_Race = race;
-	Instances[pedIndex][hand].m_Prop = prop;
-	Instances[pedIndex][hand].m_Stature = stature;
-
-	if ( clump )
-		((void (__thiscall *)(CCutsceneHand*))(*(void ***)this)[6])(this);
+	if (this->m_pRwClump)
+		((void (__thiscall *)(CCutsceneHandPS*))(*(void ***)this)[6])(this);
 
 	if ( prop == PROP_STICK ){
 		assert(stickDefs[prop][hand].clump);
-		clump = RpClumpClone(stickDefs[prop][hand].clump);
+		m_pRwObject = (RwObject*)RpClumpClone(stickDefs[prop][hand].clump);
 	}else{
 		assert(handDefs[gender][race][hand].clump);
-		clump = RpClumpClone(handDefs[gender][race][hand].clump);
+		m_pRwObject = (RwObject*)RpClumpClone(handDefs[gender][race][hand].clump);
 	}
 
-	if ( RwObjectGetType(clump) == rpCLUMP )
+	if ( RwObjectGetType(GetClump()) == rpCLUMP )
 	{
-		RwFrame *frame = RpClumpGetFrame(clump);
+		RwFrame *frame = RpClumpGetFrame(GetClump());
 		RwMatrixSetIdentity(&frame->modelling);
-		matrix.AttachRW(&frame->modelling, false);
+		m_matrix.AttachRW(&frame->modelling, false);
 	}
 
 	AtomicByNameData atomicData;
@@ -708,14 +708,14 @@ void CCutsceneHand::SetSkinnedModel(int pedIndex, Handedness hand, Gender gender
 
 	strcpy(atomicData.name, atomicName);
 
-	RpClumpForAllAtomics(clump, FindHandAtomicByName, &atomicData);
+	RpClumpForAllAtomics(GetClump(), FindHandAtomicByName, &atomicData);
 
-	Instances[pedIndex][hand].m_pAtomic = atomicData.atomic;
+	GetHand(pedIndex, hand).m_pAtomic = atomicData.atomic;
 
 	InitialiseHandAnimation();
 }
 
-RpAtomic *CCutsceneHand::FindHandAtomicByName(RpAtomic *atomic, void *data)
+RpAtomic *CCutsceneHandPS::FindHandAtomicByName(RpAtomic *atomic, void *data)
 {
 	const char *nodeName = GetFrameNodeName(RpAtomicGetFrame(atomic));
 
@@ -727,16 +727,17 @@ RpAtomic *CCutsceneHand::FindHandAtomicByName(RpAtomic *atomic, void *data)
 	return atomic;
 }
 
-void CCutsceneHand::InitialiseHandAnimation()
+void CCutsceneHandPS::InitialiseHandAnimation()
 {
 	ObjectExt *ext = getExt();
-	RpHAnimHierarchy *hier = RpHAnimFrameGetHierarchy(RpAtomicGetFrame(Instances[ext->m_nPedIndex][ext->m_Hand].m_pAtomic));
-	RpSkinAtomicSetHAnimHierarchy(Instances[ext->m_nPedIndex][ext->m_Hand].m_pAtomic, hier);
-	RpHAnimHierarchySetCurrentAnim(hier, handAnimDefs[Instances[ext->m_nPedIndex][ext->m_Hand].m_Gender][ext->m_Hand].anim);
+	HandInstance& hand = GetHand(ext->m_nPedIndex, ext->m_Hand);
+	RpHAnimHierarchy *hier = RpHAnimFrameGetHierarchy(RpAtomicGetFrame(hand.m_pAtomic));
+	RpSkinAtomicSetHAnimHierarchy(hand.m_pAtomic, hier);
+	RpHAnimHierarchySetCurrentAnim(hier, handAnimDefs[hand.m_Gender][ext->m_Hand].anim);
 	RpHAnimHierarchySetCurrentAnimTime(hier, 0.0f);
 }
 
-void CCutsceneHand::ConfigureForCharacter(int id)
+void CCutsceneHandPS::ConfigureForCharacter(int id)
 {
 	XMLConfigure conf(*g_element, id);
 	conf.Evaluate();
@@ -750,91 +751,100 @@ void CCutsceneHand::ConfigureForCharacter(int id)
 	SetPosition(hs);
 }
 
-void CCutsceneHand::SetColour(HandState &hs)
+void CCutsceneHandPS::SetColour(HandState &hs)
 {
-	Instances[getExt()->m_nPedIndex][getExt()->m_Hand].m_Color = hs.m_Color;
+	GetHand(getExt()->m_nPedIndex, getExt()->m_Hand).m_Color = hs.m_Color;
 }
 
-void CCutsceneHand::SetAnimationTime(HandState &hs)
+void CCutsceneHandPS::SetAnimationTime(HandState &hs)
 {
 	ObjectExt *ext = getExt();
+	HandInstance& hand = GetHand(ext->m_nPedIndex, ext->m_Hand);
 	if(hs.m_bIsAnimStatic)
-		Instances[ext->m_nPedIndex][ext->m_Hand].m_fAnimTime = hs.m_fAnimTime;
-	else if(!CTimer__m_CodePause)
-		Instances[ext->m_nPedIndex][ext->m_Hand].m_fAnimTime = CCutsceneMgr__GetCutsceneTimeInMilleseconds() * 0.001f;
+		hand.m_fAnimTime = hs.m_fAnimTime;
+	else if(!CTimer::m_CodePause)
+		hand.m_fAnimTime = CCutsceneMgr::GetCutsceneTimeInMilleseconds() * 0.001f;
 }
 
-void CCutsceneHand::SetModel(HandState &hs)
+void CCutsceneHandPS::SetModel(HandState &hs)
 {
 	ObjectExt *ext = getExt();
 	if(ext->m_bIsSkinned){
-		Instances[ext->m_nPedIndex][ext->m_Hand].m_bHasHands = !hs.m_Model.empty();
+		GetHand(ext->m_nPedIndex, ext->m_Hand).m_bHasHands = !hs.m_Model.empty();
 
 		if(ext->m_pObject){
 			if(ext->m_Hand == HANDEDNESS_LEFT)
-				ext->m_pObject->SetRenderLeftHand(Instances[ext->m_nPedIndex][ext->m_Hand].m_bHasHands == false);
+				ext->m_pObject->SetRenderLeftHand(GetHand(ext->m_nPedIndex, ext->m_Hand).m_bHasHands == false);
 			else if(ext->m_Hand == HANDEDNESS_RIGHT )
-				ext->m_pObject->SetRenderRightHand(Instances[ext->m_nPedIndex][ext->m_Hand].m_bHasHands == false);
+				ext->m_pObject->SetRenderRightHand(GetHand(ext->m_nPedIndex, ext->m_Hand).m_bHasHands == false);
 		}
 
-		if(Instances[ext->m_nPedIndex][ext->m_Hand].m_bHasHands){
+		if(GetHand(ext->m_nPedIndex, ext->m_Hand).m_bHasHands){
 			hs.m_Prop = (Prop)!stricmp(hs.m_Model.c_str(), XMLConfigure::HAND_MODEL_STICK);
 			SetSkinnedModel(ext->m_nPedIndex, (Handedness)ext->m_Hand, hs.m_Gender, hs.m_Race, hs.m_Stature, hs.m_Prop);
 		}
 	}else{
-		Instances[ext->m_nPedIndex][ext->m_Hand].m_bHasHands = !hs.m_Model.empty();
+		GetHand(ext->m_nPedIndex, ext->m_Hand).m_bHasHands = !hs.m_Model.empty();
 
 		if(ext->m_pObject){
 			if(ext->m_Hand == HANDEDNESS_LEFT)
-				ext->m_pObject->SetRenderLeftHand(Instances[ext->m_nPedIndex][ext->m_Hand].m_bHasHands == false);
+				ext->m_pObject->SetRenderLeftHand(GetHand(ext->m_nPedIndex, ext->m_Hand).m_bHasHands == false);
 			else if(ext->m_Hand == HANDEDNESS_RIGHT)
-				ext->m_pObject->SetRenderRightHand(Instances[ext->m_nPedIndex][ext->m_Hand].m_bHasHands == false);
+				ext->m_pObject->SetRenderRightHand(GetHand(ext->m_nPedIndex, ext->m_Hand).m_bHasHands == false);
 
-			SetAtomicVisibility(ext->m_pHandFrame, Instances[ext->m_nPedIndex][ext->m_Hand].m_bHasHands == false);
+			SetAtomicVisibility(ext->m_pHandFrame, GetHand(ext->m_nPedIndex, ext->m_Hand).m_bHasHands == false);
 		}
 
-		if(Instances[ext->m_nPedIndex][ext->m_Hand].m_bHasHands){
+		if(GetHand(ext->m_nPedIndex, ext->m_Hand).m_bHasHands){
 			hs.m_Prop = (Prop)!stricmp(hs.m_Model.c_str(), XMLConfigure::HAND_MODEL_STICK);
 			SetSkinnedModel(ext->m_nPedIndex, (Handedness)ext->m_Hand, hs.m_Gender, hs.m_Race, hs.m_Stature, hs.m_Prop);
 		}
 	}
 }
 
-void CCutsceneHand::SetScale(HandState &hs)
+void CCutsceneHandPS::SetScale(HandState &hs)
 {
-	Instances[getExt()->m_nPedIndex][getExt()->m_Hand].m_vecScale = hs.m_vecScale;
+	GetHand(getExt()->m_nPedIndex, getExt()->m_Hand).m_vecScale = hs.m_vecScale;
 }
 
-void CCutsceneHand::SetPosition(HandState &hs)
+void CCutsceneHandPS::SetPosition(HandState &hs)
 {
-	Instances[getExt()->m_nPedIndex][getExt()->m_Hand].m_vecPos = hs.m_vecPos;
+	GetHand(getExt()->m_nPedIndex, getExt()->m_Hand).m_vecPos = hs.m_vecPos;
 }
 
-int CCutsceneHand::GetModelIndexFromName(const std::string &name)
+int CCutsceneHandPS::GetModelIndexFromName(const std::string &name)
 {
-	for ( int p = 0; p < MAX_CUTSCENEPEDS; p++ )
+	int32 numPeds = HandInstance::GetHandInstances(HANDEDNESS_LEFT).size();
+	assert(numPeds == HandInstance::GetHandInstances(HANDEDNESS_RIGHT).size());
+
+	for (int p = 0; p < numPeds; p++)
 	{
-		if ( !stricmp(Instances[p][HANDEDNESS_LEFT].m_aName, name.c_str())
-			&& !stricmp(Instances[p][HANDEDNESS_RIGHT].m_aName, name.c_str()) )
+		int hands = 0;
+		for (int h = 0; h < MAX_HANDS; h++)
 		{
-			return p;
+			if (!stricmp(GetHand(p, h).m_aName, name.c_str()))
+			{
+				++hands;
+			}
 		}
+		if (hands >= MAX_HANDS)
+			return p;
 
 	}
 
 	return -1;
 }
 
-bool CCutsceneHand::IsCutsceneRunning(const std::string &name)
+bool CCutsceneHandPS::IsCutsceneRunning(const std::string &name)
 {
-	if ( !stricmp(CCutsceneMgr__ms_cutsceneName, name.c_str()) )
+	if ( !stricmp(CCutsceneMgr::ms_cutsceneName, name.c_str()) )
 		return true;
 
-	if ( CTheScripts__pActiveScripts )
+	if ( CTheScripts::pActiveScripts )
 	{
-		for ( CRunningScript *sc = CTheScripts__pActiveScripts; sc; sc = sc->m_pNext )
+		for ( CRunningScript *sc = CTheScripts::pActiveScripts; sc; sc = sc->m_pNext )
 		{
-			if ( !stricmp(sc->m_szScriptName, name.c_str()) )
+			if ( !stricmp(sc->m_szName, name.c_str()) )
 				return true;
 		}
 	}
@@ -865,7 +875,7 @@ static char * LoadCutsceneData_hook(char * d, const char * s)
 {
 	char *r = cutscene_strcpy(d, s);
 	
-	CCutsceneHand::Init();
+	CCutsceneHandPS::Init();
 	
 	return r;
 }
@@ -875,7 +885,7 @@ static void __declspec(naked) DeleteCutsceneData_hook()
 	__asm
 	{
 		pushad
-		call CCutsceneHand::CleanUp
+		call CCutsceneHandPS::CleanUp
 		popad
 	}
 
@@ -884,31 +894,33 @@ static void __declspec(naked) DeleteCutsceneData_hook()
 
 void _AddCutsceneHand(CObject *object, int mi)
 {
-	CCutsceneHand *hand1 = (CCutsceneHand *)object_nw(0x198);
+	CCutsceneHandPS *hand1 = (CCutsceneHandPS *)object_nw(sizeof(CCutsceneHandPS));
 	if(hand1)
-		hand1->hand_ctor(object, CCutsceneHand::HANDEDNESS_RIGHT);
+		hand1->hand_ctor(object, CCutsceneHandPS::HANDEDNESS_RIGHT);
 	else
 		hand1 = NULL;
 	assert(hand1);
-	((void (__thiscall *)(CCutsceneHand*, unsigned int))(*(void ***)hand1)[3])(hand1, mi);
-	CWorld__Add(hand1);
-	CCutsceneMgr__ms_pCutsceneObjects[CCutsceneMgr__ms_numCutsceneObjs++] = hand1;
+	hand1->SetModelIndex(mi);
+	CWorld::Add(hand1);
 
+	CCutsceneObject** cutsceneObjects = GetCutsceneObjects();
+	cutsceneObjects[CCutsceneMgr::ms_numCutsceneObjs++] = (CCutsceneObject*)hand1;
+	
 
-	CCutsceneHand *hand2 = (CCutsceneHand *)object_nw(0x198);
+	CCutsceneHandPS *hand2 = (CCutsceneHandPS *)object_nw(sizeof(CCutsceneHandPS));
 	if(hand2)
-		hand2->hand_ctor(object, CCutsceneHand::HANDEDNESS_LEFT);
+		hand2->hand_ctor(object, CCutsceneHandPS::HANDEDNESS_LEFT);
 	else
 		hand2 = NULL;
 	assert(hand2);
-	((void (__thiscall *)(CCutsceneHand*, unsigned int))(*(void ***)hand2)[3])(hand2, mi);
-	CWorld__Add(hand2);
-	CCutsceneMgr__ms_pCutsceneObjects[CCutsceneMgr__ms_numCutsceneObjs++] = hand2;
+	hand2->SetModelIndex(mi);
+	CWorld::Add(hand2);
+	cutsceneObjects[CCutsceneMgr::ms_numCutsceneObjs++] = (CCutsceneObject*)hand2;
 }
 
 CObject *AddCutsceneHead_hook(CObject *object, int mi)
 {
-	auto r = AddCutsceneHead(object, mi);
+	auto r = CCutsceneMgr::AddCutsceneHead(object, mi);
 	if(useCutsceneHands)
 		_AddCutsceneHand(object, mi);
 	return r;
@@ -940,7 +952,7 @@ GetAtomicByName(RpClump *clump, char *name)
 void
 ToggleObjectRendering(char *name, char *atmname)
 {
-	CBaseModelInfo *info = CModelInfo__GetModelInfo(name, NULL);
+	CBaseModelInfo *info = CModelInfo::GetModelInfo(name, NULL);
 	if(info){
 		RpClump *clump = ((RpClump *(__thiscall *)(CBaseModelInfo *))(*(void ***)info)[5])(info);
 		if(clump){
@@ -957,14 +969,14 @@ void _hideObjs()
 		return;
 
 	// Hiding by name because atomic indices aren't reliable
-	if(CCutsceneMgr__ms_cutsceneProcessing){
-		if(CCutsceneHand::IsCutsceneRunning("D4_GTA2"))
+	if(CCutsceneMgr::ms_cutsceneProcessing){
+		if(CCutsceneHandPS::IsCutsceneRunning("D4_GTA2"))
 			ToggleObjectRendering("d4props", "stick");
 
-		if(CCutsceneHand::IsCutsceneRunning("A6_BAIT"))
+		if(CCutsceneHandPS::IsCutsceneRunning("A6_BAIT"))
 			ToggleObjectRendering("whip", "stick");
 	}
-	if(CCutsceneHand::IsCutsceneRunning("A7_ETG") || CCutsceneHand::IsCutsceneRunning("A8_PS"))
+	if(CCutsceneHandPS::IsCutsceneRunning("A7_ETG") || CCutsceneHandPS::IsCutsceneRunning("A8_PS"))
 		ToggleObjectRendering("whip", "stick");
 }
 
@@ -980,10 +992,35 @@ static void __declspec(naked) hideObjsCutscene_Hook()
 void handhooks(void)
 {
 	//InjectHook(0x4046BF, LoadCutsceneData_hook, PATCH_CALL); //fucked up with modloader
-	InjectHook(0x4046AE, LoadCutsceneData_hook, PATCH_CALL);
-	InjectHook(0x4049A5, DeleteCutsceneData_hook, PATCH_CALL);
-	InjectHook(0x447505, AddCutsceneHead_hook, PATCH_CALL);
+	//InjectHook(0x4046AE, LoadCutsceneData_hook, PATCH_CALL);
+	static auto CCutsceneMgr__LoadCutsceneData_Hands = safetyhook::create_mid(0x4046C9, +[](SafetyHookContext& regs)
+		{
+			CCutsceneHandPS::Init();
+		});
 
-	InjectHook(0x4051A2, hideObjsCutscene_Hook, PATCH_JUMP);
-	InjectHook(0x4048D3, hideObjsCutscene_Hook, PATCH_JUMP);
+	static auto CCutsceneMgr__DeleteCutsceneData_Hands = safetyhook::create_mid(0x4049A5, +[](SafetyHookContext& regs)
+		{
+			CCutsceneHandPS::CleanUp();
+		});
+	//InjectHook(0x4049A5, DeleteCutsceneData_hook, PATCH_CALL);
+
+	static auto AddCutsceneHandHead_Hand = safetyhook::create_mid(0x447505, +[](SafetyHookContext& regs)
+		{
+			CObject* object = (CObject*)regs.eax;
+			int32 mi = regs.ebx;
+			if (useCutsceneHands)
+				_AddCutsceneHand(object, mi);
+		});
+	//InjectHook(0x447505, AddCutsceneHead_hook, PATCH_CALL);
+
+	static auto CCutsceneMgr__FinishCutscene_HideObjs = safetyhook::create_mid(0x40519A, +[](SafetyHookContext& regs)
+		{
+			_hideObjs();
+		});
+	//InjectHook(0x4051A2, hideObjsCutscene_Hook, PATCH_JUMP);
+	static auto CCutsceneMgr__LoadCutsceneData_HideObjs = safetyhook::create_mid(0x4048C7, +[](SafetyHookContext& regs)
+		{
+			_hideObjs();
+		});
+	//InjectHook(0x4048D3, hideObjsCutscene_Hook, PATCH_JUMP);
 }

@@ -172,7 +172,7 @@ namespace XmlLibrary
     int                 m_nColumn;
 
     std::string              m_strXmlVersion;
-    std::auto_ptr<Element>   m_pRootElem;
+    std::unique_ptr<Element>   m_pRootElem;
 
   public:
     Parser(void);

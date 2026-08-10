@@ -1,159 +1,159 @@
 #include "iii_anim.h"
 
-void
-CAnimBlendNode::Init(void)
+void 
+CAnimBlendNodePS::Init(void)
 {
-	this->blendAssoc = NULL;
-	this->sequence = NULL;
-	this->time = 0.0f;
-	this->frame1 = -1;
-	this->frame0 = -1;
+	frameA = -1;
+	frameB = -1;
+	remainingTime = 0.0f;
+	sequence = nil;
+	association = nil;
 }
 
 bool
-CAnimBlendNode::Update(CVector &vec, CQuaternion &quat, float f)
+CAnimBlendNodePS::Update(CVector &trans, CQuaternionPS &rot, float weight)
 {
-	bool retval = 0;
-	vec.x = vec.y = vec.z = 0.0f;
-	quat.x = quat.y = quat.z = quat.w = 0.0f;
-	if(this->blendAssoc->flags & 1){
-		this->time -= this->blendAssoc->timeStep;
-		if(this->time <= 0.0f)
-			retval = this->NextKeyFrame();
+	bool looped = false;
+
+	trans = CVector(0.0f, 0.0f, 0.0f);
+	rot = CQuaternionPS(0.0f, 0.0f, 0.0f, 0.0f);
+
+	if(association->IsRunning()){
+		remainingTime -= association->timeStep;
+		if(remainingTime <= 0.0f)
+			looped = NextKeyFrame();
 	}
-	float blendAmount = this->blendAssoc->blendAmount;
-	if(!(this->blendAssoc->flags & CAnimBlendAssociation::Partial))
-		blendAmount *= f;
-	if(blendAmount <= 0.0f)
-		return retval;
-	RTFrame *frame0 = (RTFrame*)GETFRAME(this->sequence, this->frame0);
-	RTFrame *frame1 = (RTFrame*)GETFRAME(this->sequence, this->frame1);
-	float r = frame0->time == 0.0f ? 0.0f : (frame0->time - this->time) / frame0->time;
-	if(this->sequence->flag & 2){
-		vec.x = blendAmount*(r*frame0->pos.x + (1.0f-r)*frame1->pos.x);
-		vec.y = blendAmount*(r*frame0->pos.y + (1.0f-r)*frame1->pos.y);
-		vec.z = blendAmount*(r*frame0->pos.z + (1.0f-r)*frame1->pos.z);
+
+	float blend = association->GetBlendAmount(weight);
+	if(blend > 0.0f){
+		KeyFrameTransPS *kfA = (KeyFrameTransPS*)sequence->GetKeyFrame(frameA);
+		KeyFrameTransPS *kfB = (KeyFrameTransPS*)sequence->GetKeyFrame(frameB);
+		float t = kfA->deltaTime == 0.0f ? 0.0f : (kfA->deltaTime - remainingTime)/kfA->deltaTime;
+		if(sequence->type & CAnimBlendSequencePS::KF_TRANS){
+			trans = kfB->translation + t*(kfA->translation - kfB->translation);
+			trans *= blend;
+		}
+		if(sequence->type & CAnimBlendSequencePS::KF_ROT){
+			rot.Slerp(kfB->rotation, kfA->rotation, theta, invSin, t);
+			rot *= blend;
+		}
 	}
-	if(this->sequence->flag & 1){
-		quat.Slerp(frame1->rot, frame0->rot, this->theta0, this->theta1, r);
-		quat.x *= blendAmount;
-		quat.y *= blendAmount;
-		quat.z *= blendAmount;
-		quat.w *= blendAmount;
-	}
-	return retval;
+
+	return looped;
 }
 
 bool
-CAnimBlendNode::NextKeyFrame(void)
+CAnimBlendNodePS::NextKeyFrame(void)
 {
-	bool retval = 0;
-	if(this->sequence->numFrames <= 1)
-		return 0;
-	this->frame1 = this->frame0;
-	while(this->time <= 0.0f){
-		this->frame0++;
-		if(this->frame0 >= this->sequence->numFrames){
-			if(!(this->blendAssoc->flags & 2)){
-				this->frame0--;
-				this->time = 0.0f;
-				return 0;
+	bool looped;
+
+	if(sequence->numFrames <= 1)
+		return false;
+
+	looped = false;
+	frameB = frameA;
+
+	// Advance as long as we have to
+	while(remainingTime <= 0.0f){
+		frameA++;
+
+		if(frameA >= sequence->numFrames){
+			// reached end of animation
+			if(!association->IsRepeating()){
+				frameA--;
+				remainingTime = 0.0f;
+				return false;
 			}
-			retval = 1;
-			this->frame0 = 0;
+			looped = true;
+			frameA = 0;
 		}
-		this->time += ((RFrame*)GETFRAME(this->sequence, this->frame0))->time;
+
+		remainingTime += sequence->GetKeyFrame(frameA)->deltaTime;
 	}
-	this->frame1 = this->frame0 - 1;
-	if(this->frame1 < 0)
-		this->frame1 += this->sequence->numFrames;
-	this->CalcDeltas();
-	return retval;
+
+	frameB = frameA - 1;
+	if(frameB < 0)
+		frameB += sequence->numFrames;
+
+	CalcDeltas();
+	return looped;
 }
 
-void
-CAnimBlendNode::CalcDeltas(void)
+// Set animation to time t
+bool
+CAnimBlendNodePS::FindKeyFrame(float t)
 {
-	CAnimBlendSequence *seq = this->sequence;
-	if(!(seq->flag & 1))
-		return;
-	RFrame *frame0 = (RFrame*)GETFRAME(seq, this->frame0);
-	RFrame *frame1 = (RFrame*)GETFRAME(seq, this->frame1);
-	float norm = frame0->rot.x*frame1->rot.x +
-	             frame0->rot.y*frame1->rot.y +
-	             frame0->rot.z*frame1->rot.z +
-	             frame0->rot.w*frame1->rot.w;
-	if(norm > 1.0f)
-		norm = 1.0f;
-	this->theta0 = M_PI*0.5f - atan2(sqrt(1.0f - norm*norm), norm);
-	this->theta1 = this->theta0 != 0.0f ? 1.0f/sin(this->theta0) : 0.0f;
-}
+	if(sequence->numFrames < 1)
+		return false;
 
-void
-CAnimBlendNode::GetCurrentTranslation(CVector *vec, float f)
-{
-	vec->x = vec->y = vec->z = 0.0f;
-	float blendAmount = this->blendAssoc->blendAmount;
-	if(!(this->blendAssoc->flags & CAnimBlendAssociation::Partial))
-		blendAmount *= f;
-	if(blendAmount > 0.0f){
-		RTFrame *frame0 = (RTFrame*)GETFRAME(this->sequence, this->frame0);
-		RTFrame *frame1 = (RTFrame*)GETFRAME(this->sequence, this->frame1);
-		float r = frame0->time == 0.0f ? 0.0f : (frame0->time - this->time) / frame0->time;
-		if(this->sequence->flag & 2){
-			vec->x = blendAmount*(r*frame0->pos.x + (1.0f-r)*frame1->pos.x);
-			vec->y = blendAmount*(r*frame0->pos.y + (1.0f-r)*frame1->pos.y);
-			vec->z = blendAmount*(r*frame0->pos.z + (1.0f-r)*frame1->pos.z);
-		}
-	}
-}
+	frameA = 0;
+	frameB = frameA;
 
-void
-CAnimBlendNode::GetEndTranslation(CVector *vec, float f)
-{
-	vec->x = vec->y = vec->z = 0.0f;
-	float blendAmount = this->blendAssoc->blendAmount;
-	if(!(this->blendAssoc->flags & CAnimBlendAssociation::Partial))
-		blendAmount *= f;
-	if(blendAmount > 0.0f){
-		RTFrame *last = (RTFrame*)GETFRAME(this->sequence, this->sequence->numFrames-1);
-		if(this->sequence->flag & 2){
-			vec->x = last->pos.x*blendAmount;
-			vec->y = last->pos.y*blendAmount;
-			vec->z = last->pos.z*blendAmount;
-		}
-	}
-}
+	if(sequence->numFrames >= 2){
+		frameA++;
 
-// TODO: rewrite the ugly loop
-void
-CAnimBlendNode::FindKeyFrame(float time)
-{
-	if(this->sequence->numFrames < 1)
-		return;
-	this->frame1 = this->frame0 = 0;
-	if(this->sequence->numFrames == 1){
-		this->time = 0.0f;
-		this->CalcDeltas();
-		return;
-	}
-	float t = time;
-	while(1){
-		this->frame0++;
-		RFrame *frame = (RFrame*)GETFRAME(this->sequence, this->frame0);
-		if(t <= frame->time)
-			break;
-		t -= frame->time;
-		if(this->frame0 + 1 >= this->sequence->numFrames){
-			if(!(this->blendAssoc->flags & 2)){
-				this->CalcDeltas();
-				this->time = 0.0f;
-				return;
+		// advance until t is between frameB and frameA
+		while(t > sequence->GetKeyFrame(frameA)->deltaTime){
+			t -= sequence->GetKeyFrame(frameA)->deltaTime;
+			frameB = frameA++;
+			if(frameA >= sequence->numFrames){
+				// reached end of animation
+				if(!association->IsRepeating())
+					return false;
+				frameA = 0;
+				frameB = 0;
 			}
-			this->frame0 = 0;
 		}
-		this->frame1 = this->frame0;
+
+		remainingTime = sequence->GetKeyFrame(frameA)->deltaTime - t;
 	}
-	this->time = ((RFrame*)GETFRAME(this->sequence, this->frame0))->time - t;
-	this->CalcDeltas();
+
+	CalcDeltas();
+	return true;
 }
+
+void
+CAnimBlendNodePS::CalcDeltas(void)
+{
+	if((sequence->type & CAnimBlendSequencePS::KF_ROT) == 0)
+		return;
+	KeyFramePS *kfA = sequence->GetKeyFrame(frameA);
+	KeyFramePS *kfB = sequence->GetKeyFrame(frameB);
+	float cos = DotProduct(kfA->rotation, kfB->rotation);
+	if(cos > 1.0f)
+		cos = 1.0f;
+	//theta = Acos(cos); // TODO: Note: another re3 bug. Twitching (Joeys wrench in Chunky Lee Chong cutscene)
+	theta = M_PI*0.5f - Acos(cos);
+	invSin = theta == 0.0f ?  0.0f : 1.0f/Sin(theta);
+}
+
+void
+CAnimBlendNodePS::GetCurrentTranslation(CVector &trans, float weight)
+{
+	trans = CVector(0.0f, 0.0f, 0.0f);
+
+	float blend = association->GetBlendAmount(weight);
+	if(blend > 0.0f){
+		KeyFrameTransPS *kfA = (KeyFrameTransPS*)sequence->GetKeyFrame(frameA);
+		KeyFrameTransPS *kfB = (KeyFrameTransPS*)sequence->GetKeyFrame(frameB);
+		float t = (kfA->deltaTime - remainingTime)/kfA->deltaTime;
+		if(sequence->type & CAnimBlendSequencePS::KF_TRANS){
+			trans = kfB->translation + t*(kfA->translation - kfB->translation);
+			trans *= blend;
+		}
+	}
+}
+
+void
+CAnimBlendNodePS::GetEndTranslation(CVector &trans, float weight)
+{
+	trans = CVector(0.0f, 0.0f, 0.0f);
+
+	float blend = association->GetBlendAmount(weight);
+	if(blend > 0.0f){
+		KeyFrameTransPS *kf = (KeyFrameTransPS*)sequence->GetKeyFrame(sequence->numFrames-1);
+		if(sequence->type & CAnimBlendSequencePS::KF_TRANS)
+			trans = kf->translation * blend;
+	}
+}
+

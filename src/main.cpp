@@ -1,97 +1,24 @@
 #include "iii_anim.h"
+#include "CCutsceneMgr.h"
 
 HMODULE dllModule, hDummyHandle;
-
-void **rwengine = *(void***)0x59EEB1;
-
-int &CTimer__m_FrameCounter = *(int*)0x9412EC;
 
 WRAPPER void *RwMallocAlign(uint, int) { EAXJMP(0x526FD0); }
 WRAPPER void RwFreeAlign(void*) { EAXJMP(0x527000); }
 WRAPPER void gtadelete(void*) { EAXJMP(0x5A07E0); }
 WRAPPER void *gta_nw(int) { EAXJMP(0x5A0690); }
 
-WRAPPER RwMatrix *RwMatrixUpdate(RwMatrix*) { EAXJMP(0x5A28E0); }
-WRAPPER RwMatrix *RwMatrixInvert(RwMatrix*, const RwMatrix*) { EAXJMP(0x5A2C90); }
-WRAPPER RwMatrix *RwMatrixTransform(RwMatrix*, const RwMatrix*, RwOpCombineType) { EAXJMP(0x5A31C0); }
-WRAPPER RwMatrix *RwMatrixTranslate(RwMatrix * matrix, const RwV3d * translation, RwOpCombineType combineOp) { EAXJMP(0x05A3070); }
-WRAPPER RwMatrix *RwMatrixScale(RwMatrix * matrix, const RwV3d * scale, RwOpCombineType combineOp) { EAXJMP(0x5A2EE0); }
-WRAPPER RwMatrix *RwMatrixRotate(RwMatrix*, const RwV3d*, RwReal, RwOpCombineType) { EAXJMP(0x5A2BF0); }
-WRAPPER RwMatrix *RwMatrixCreate(void) { EAXJMP(0x5A3330); }
-WRAPPER RwBool RwMatrixDestroy(RwMatrix*) { EAXJMP(0x5A3300); }
-WRAPPER RwMatrix *RwFrameGetLTM(RwFrame *) { EAXJMP(0x5A1CE0); }
-WRAPPER RwFrame *RwFrameForAllChildren(RwFrame*, RwFrameCallBack, void*) { EAXJMP(0x5A1FC0); }
-WRAPPER RwFrame *RwFrameForAllObjects(RwFrame*, RwObjectCallBack, void*) { EAXJMP(0x5A2340); }
-WRAPPER RwFrame *RwFrameUpdateObjects(RwFrame*) { EAXJMP(0x5A1C60); }
-WRAPPER RwFrame *RwFrameRemoveChild(RwFrame *) { EAXJMP(0x5A1ED0); }
-WRAPPER RwBool RwFrameDestroy(RwFrame*) { EAXJMP(0x5A1A30); }
-WRAPPER RwV3d *RwV3dTransformPoints(RwV3d*, const RwV3d*, RwInt32, const RwMatrix*) { EAXJMP(0x5A37D0); }
-WRAPPER RwV3d *RwV3dTransformVectors(RwV3d * vectorsOut, const RwV3d * vectorsIn, RwInt32 numPoints, const RwMatrix * matrix) { EAXJMP(0x5A37E0); }
-WRAPPER RwReal RwV3dLength(const RwV3d*) { EAXJMP(0x5A36A0); }
-WRAPPER RwBool RpClumpDestroy(RpClump*) { EAXJMP(0x59F500); }
-WRAPPER RpClump *RpClumpForAllAtomics(RpClump*, RpAtomicCallBack, void*) { EAXJMP(0x59EDD0); }
-WRAPPER RpClump *RpClumpClone(RpClump*) { EAXJMP(0x59F1B0); }
-WRAPPER RpClump *RpClumpRemoveAtomic(RpClump*, RpAtomic*) { EAXJMP(0x59F6B0); }
-WRAPPER RpClump *RpClumpAddAtomic(RpClump*, RpAtomic*) { EAXJMP(0x59F680); }
-WRAPPER RpClump *RpClumpStreamRead(RwStream *stream) { EAXJMP(0x59FC50); }
-WRAPPER RwBool RpAtomicDestroy(RpAtomic*) { EAXJMP(0x59F020); }
-WRAPPER RpAtomic *RpAtomicSetFrame(RpAtomic*, RwFrame*) { EAXJMP(0x5A0600); }
-WRAPPER RpSkin *RpSkinGeometryGetSkin(RpGeometry*) { EAXJMP(0x5B1080); }
-WRAPPER RpAtomic *RpSkinAtomicSetHAnimHierarchy(RpAtomic*, RpHAnimHierarchy*) { EAXJMP(0x5B1050); }
-WRAPPER RpHAnimHierarchy *RpSkinAtomicGetHAnimHierarchy(const RpAtomic*) { EAXJMP(0x5B1070); }
-WRAPPER RwBool RpHAnimHierarchyUpdateMatrices(RpHAnimHierarchy *hierarchy) { EAXJMP(0x5B1780); }
-WRAPPER RpHAnimHierarchy *RpHAnimFrameGetHierarchy(RwFrame*) { EAXJMP(0x5B11F0); }
-WRAPPER RwBool RpHAnimHierarchySetCurrentAnim(RpHAnimHierarchy*, RpHAnimAnimation*) { EAXJMP(0x5B1200); }
-WRAPPER RwBool RpHAnimHierarchyAddAnimTime(RpHAnimHierarchy*, RwReal) { EAXJMP(0x5B1480); }
-WRAPPER RwBool RpHAnimHierarchySubAnimTime(RpHAnimHierarchy *hierarchy, RwReal time) { EAXJMP(0x5B12B0); }
-WRAPPER RpHAnimAnimation *RpHAnimAnimationStreamRead(RwStream *stream) { EAXJMP(0x5B1C10); }
-WRAPPER RpGeometry *RpGeometryForAllMaterials(RpGeometry *geometry, RpMaterialCallBack fpCallBack, void *pData) { EAXJMP(0x5ACBF0); }
-
-WRAPPER RpAtomic *AtomicDefaultRenderCallBack(RpAtomic *atomic) { EAXJMP(0x59E690); }
-
-
-WRAPPER RwStream *RwStreamOpen(RwStreamType type, RwStreamAccessType accessType, const void *pData) { EAXJMP(0x5A3FE0); }
-WRAPPER RwBool RwStreamClose(RwStream * stream, void *pData) { EAXJMP(0x5A3F10); }
-WRAPPER RwBool RwStreamFindChunk(RwStream *stream, RwUInt32 type, RwUInt32 *lengthOut, RwUInt32 *versionOut) { EAXJMP(0x5AA540); }
-
-WRAPPER const char *GetFrameNodeName(RwFrame *frame) { EAXJMP(0x527150); }
-WRAPPER void *GetModelFromName(char *name) { EAXJMP(0x4010D0); }
-WRAPPER RpAtomic *GetFirstAtomic(RpClump *clump) { EAXJMP(0x526420); }
-WRAPPER int CFileMgr::OpenFile(const char*, const char*) { EAXJMP(0x479100); }
-WRAPPER int CFileMgr::Read(int, void*, int) { EAXJMP(0x479140); }
-WRAPPER void CFileMgr::Seek(int, int, int) { EAXJMP(0x479180); }
-WRAPPER void CFileMgr::CloseFile(int) { EAXJMP(0x479200); }
-WRAPPER void CQuaternion::Slerp(CQuaternion&, CQuaternion&, float, float, float) { EAXJMP(0x4BA1C0); }
-WRAPPER void CQuaternion::Get(RwMatrix *mat) { EAXJMP(0x4BA0D0); }
-WRAPPER void CMatrix::ctor(RwMatrix *, bool) { EAXJMP(0x4B8D90); }
-WRAPPER void CMatrix::dtor(void) { EAXJMP(0x4B8DB0); }
-WRAPPER void CMatrix::RotateX(float) { EAXJMP(0x4B9510); }
-WRAPPER void CMatrix::SetRotateY(float) { EAXJMP(0x4B9340); }
-WRAPPER void CMatrix::SetRotateZ(float) { EAXJMP(0x4B9370); }
-WRAPPER void CMatrix::UpdateRW(void) { EAXJMP(0x4B8EC0); }
-WRAPPER void CMatrix::Update(void) { EAXJMP(0x4B8E50); }
-WRAPPER void CMatrix::AttachRW(RwMatrix *matrix, bool temporary) { EAXJMP(0x4B8E00); }
-WRAPPER void CMatrix::Detach(void) { EAXJMP(0x4B8E30); }
-WRAPPER void CMatrix::mult(CMatrix *out, CMatrix *in1, CMatrix *in2) { EAXJMP(0x4B9D60); }
-WRAPPER void CMatrix::assign(CMatrix *in) { EAXJMP(0x4B8F40); }
-WRAPPER void CVector::Normalize(void) { EAXJMP(0x4BA560); };
-WRAPPER void CrossProduct(CVector *, CVector *, CVector *) { EAXJMP(0x4BA350); }
-
-WRAPPER void CEntity::UpdateRwFrame(void) { EAXJMP(0x474330); }
-WRAPPER void CPhysical::ProcessControl(void) { EAXJMP(0x495F10); }
-
-WRAPPER void CVisibilityPlugins__SetClumpModelInfo(RpClump *clump, int clumpModelInfo) { EAXJMP(0x528ED0); }
-WRAPPER RpAtomic *CVisibilityPlugins__RenderPlayerCB(RpAtomic*) { EAXJMP(0x528B30); }
-WRAPPER void CVisibilityPlugins__RenderAlphaAtomic(RpAtomic*,int) { EAXJMP(0x5280B0); }
-WRAPPER int CVisibilityPlugins__GetClumpAlpha(RpClump* clump) { EAXJMP(0x528F70); }
-//WRAPPER void CVisibilityPlugins__SetClumpAlpha(RpClump* clump, int alpha) { EAXJMP(0x528F50); }
-
-
-
-void **CModelInfo::ms_modelInfoPtrs = (void**)0x83D408;
-
 static char *charclasses = (char*)0x618370;
 static char *charset = (char*)0x618470;
+
+uint8_t nNumAnimGroups = 25;
+
+extern "C" __declspec(dllexport) uint8_t GetNumAnimGroups() {
+	return nNumAnimGroups;
+}
+extern "C" __declspec(dllexport) void SetNumAnimGroups(uint8_t value) {
+	nNumAnimGroups = value;
+}
 
 int
 gtastrcmp(const char *s1, const char *s2)
@@ -123,25 +50,79 @@ lcstrcmp(const char *s1, const char *s2)
 	return 0;
 }
 
+bool faststrcmp(const char* str1, const char* str2)
+{
+	for (; *str1; str1++, str2++) {
+		if (*str1 != *str2)
+			return true;
+	}
+	return *str2 != '\0';
+}
+
+bool faststrncmp(const char* str1, const char* str2, uint32 count)
+{
+	for (uint32 i = 0; *str1 && i < count; str1++, str2++, i++) {
+		if (*str1 != *str2)
+			return true;
+	}
+	return false;
+}
+
+bool faststricmp(const char* str1, const char* str2)
+{
+	for (; *str1; str1++, str2++) {
+#ifndef ASCII_STRCMP
+		if (toupper(*str1) != toupper(*str2))
+#else
+		if (__ascii_toupper(*str1) != __ascii_toupper(*str2))
+#endif
+			return true;
+	}
+	return *str2 != '\0';
+}
+
 static RpAtomic*
 isSkinnedCb(RpAtomic *atomic, void *data)
 {
-	RpAtomic **ret = (RpAtomic **)data;
-	if(*ret)
-		return NULL;
 	assert(atomic->geometry->object.type = rpGEOMETRY);
-	if(RpSkinGeometryGetSkin(atomic->geometry))
-		*ret = atomic;
+	RpAtomic** pAtomic = (RpAtomic**)data;
+	if (*pAtomic)
+		return nil;	// already found one
+	if (RpSkinGeometryGetSkin(RpAtomicGetGeometry(atomic)))
+		*pAtomic = atomic;	// we could just return nil here directly...
 	return atomic;
 }
 
 RpAtomic*
 IsClumpSkinned(RpClump *c)
 {
-	RpAtomic *ret = NULL;
 	assert(c->object.type == rpCLUMP);
-	RpClumpForAllAtomics(c, isSkinnedCb, &ret);
-	return ret;
+	RpAtomic* atomic = nil;
+	RpClumpForAllAtomics(c, isSkinnedCb, &atomic);
+	return atomic;
+}
+
+bool IsPedModel(int modelId)
+{
+	// maybe this should include cutscene ped objects too
+	for (int32 i = 0; i < CModelInfo::ms_modelInfoCount; ++i) {
+		CBaseModelInfo* mi = CModelInfo::GetModelInfo(i);
+		if (mi && i == modelId && mi->GetModelType() == MODEL_INFO_PED)
+			return true;
+	}
+	return false;
+}
+
+RpAtomic* AtomicRemoveAnimFromSkinCBPS(RpAtomic* atomic, void*)
+{
+	if (RpSkinGeometryGetSkin(RpAtomicGetGeometry(atomic))) {
+		RpHAnimHierarchy* hier = RpSkinAtomicGetHAnimHierarchy(atomic);
+		if (hier && hier->pCurrentAnim) {
+			RpHAnimAnimationDestroy(hier->pCurrentAnim);
+			hier->pCurrentAnim = nil;
+		}
+	}
+	return atomic;
 }
 
 void
@@ -149,26 +130,31 @@ dumpAnimGroups(void)
 {
 	FILE *f;
 	f = fopen("animgrp_iii.txt", "wb");
-	for(int i = 0; i < 25; i++){
-		AnimAssocDefinition *def = &CAnimManager::ms_aAnimAssocDefinitions[i];
-		fprintf(f, "%s %s %d %d\n", def->name, def->blockName, def->modelIndex, def->animCount);
-		for(int j = 0; j < def->animCount; j++)
-			fprintf(f, "\t%d %s %x\n", def->animInfoList[j].animId, def->animNames[j], def->animInfoList[j].flags);
+	for(int i = 0; i < nNumAnimGroups; i++){
+		AnimAssocDefinitionPS *def = &CAnimManagerPS::ms_aAnimAssocDefinitions[i];
+		fprintf(f, "%s %s %d %d\n", def->name, def->blockName, def->modelIndex, def->numAnims);
+		for(int j = 0; j < def->numAnims; j++)
+			fprintf(f, "\t%d %s %x\n", def->animDescs[j].animId, def->animNames[j], def->animDescs[j].flags);
 	}
 	fclose(f);
 }
 
+bool bLC01 = false;
+
 void AttachRimPipeToRwObject_dummy(RwObject*){}
 void (*AttachRimPipeToRwObject)(RwObject *obj) = AttachRimPipeToRwObject_dummy;
 
-typedef CColModel *(*t_GetPedColModel)(CPed *ped);
+typedef CColModel *(*t_GetPedColModel)(CPedPS *ped);
 t_GetPedColModel Original_GetPedColModel;
-CColModel *GetPedColModel(CPed *ped);
+CColModel *GetPedColModel(CPedPS *ped);
 
-void (*InitialiseGame)(void);
+static inline plugin::CdeclEvent <plugin::AddressListMulti<0x48C43C, GAME_10EN, plugin::H_CALL>, plugin::PRIORITY_AFTER, plugin::ArgPickNone, void()> shutdownModelInfoEvent;
+
 void
 InitialiseGame_hook(void)
 {
+	CModelInfoPS::ms_pedModelStore.numElements = 0;
+
 	HMODULE sky = GetModuleHandleA("skygfx.dll");
 	if(sky == NULL) sky = GetModuleHandleA("skygfx.asi");
 	if(sky){
@@ -176,7 +162,6 @@ InitialiseGame_hook(void)
 		if(AttachRimPipeToRwObject == NULL)
 			AttachRimPipeToRwObject = AttachRimPipeToRwObject_dummy;
 	}
-
 	HMODULE tyres = GetModuleHandleA("IIIBurstableTyres.dll");
 	if(tyres == NULL) tyres = GetModuleHandleA("IIIBurstableTyres.asi");
 	if(tyres){
@@ -185,7 +170,7 @@ InitialiseGame_hook(void)
 			Set_GetPedColModel_CallBack(GetPedColModel);
 	}
 
-	InitialiseGame();
+	bLC01 = GetModuleHandleA("LC01.Core.asi") != NULL;
 }
 
 RwCamera *&pRwCamera = *(RwCamera**)0x72676C;
@@ -199,7 +184,7 @@ cutscene_copyanimation_hook(void)
 		push	ebx	// clump in ebx
 		push	eax	// name from stack
 		// this in ecx
-		call	CAnimBlendAssocGroup::CopyAnimationForClump
+		call	CAnimBlendAssocGroupPS::CopyAnimationForClump
 		retn	4
 	}
 }
@@ -213,112 +198,132 @@ patch10(void)
 		return;
 	}
 
-	InjectHook(0x401000, &CAnimBlendAssocGroup::ctor, PATCH_JUMP);
-	InjectHook(0x401130, static_cast<void(CAnimBlendAssocGroup::*)(const char*)>(&CAnimBlendAssocGroup::CreateAssociations), PATCH_JUMP);
-	InjectHook(0x401220, static_cast<void(CAnimBlendAssocGroup::*)(const char *name, RpClump *clump, char **names, int numAnims)>(&CAnimBlendAssocGroup::CreateAssociations), PATCH_JUMP);
-	InjectHook(0x4012D0, &CAnimBlendAssocGroup::dtor, PATCH_JUMP);
-	InjectHook(0x401300, static_cast<CAnimBlendAssociation*(CAnimBlendAssocGroup::*)(const char*)>(&CAnimBlendAssocGroup::GetAnimation), PATCH_JUMP);
-	InjectHook(0x4013D0, static_cast<CAnimBlendAssociation*(CAnimBlendAssocGroup::*)(uint)>(&CAnimBlendAssocGroup::GetAnimation), PATCH_JUMP);
-	InjectHook(0x4013E0, static_cast<CAnimBlendAssociation*(CAnimBlendAssocGroup::*)(const char*)>(&CAnimBlendAssocGroup::CopyAnimation), PATCH_JUMP);
-	InjectHook(0x401420, static_cast<CAnimBlendAssociation*(CAnimBlendAssocGroup::*)(uint)>(&CAnimBlendAssocGroup::CopyAnimation), PATCH_JUMP);
+	InjectHook(0x401000, &CAnimBlendAssocGroupPS::ctor, PATCH_JUMP);
+	InjectHook(0x401130, static_cast<void(CAnimBlendAssocGroupPS::*)(const char*)>(&CAnimBlendAssocGroupPS::CreateAssociations), PATCH_JUMP);
+	InjectHook(0x401220, static_cast<void(CAnimBlendAssocGroupPS::*)(const char *name, RpClump *clump, const char **names, int numAnims)>(&CAnimBlendAssocGroupPS::CreateAssociations), PATCH_JUMP);
+	InjectHook(0x4012D0, &CAnimBlendAssocGroupPS::dtor, PATCH_JUMP);
+	InjectHook(0x401300, static_cast<CAnimBlendAssociationPS*(CAnimBlendAssocGroupPS::*)(const char*)>(&CAnimBlendAssocGroupPS::GetAnimation), PATCH_JUMP);
+	InjectHook(0x4013D0, static_cast<CAnimBlendAssociationPS*(CAnimBlendAssocGroupPS::*)(uint)>(&CAnimBlendAssocGroupPS::GetAnimation), PATCH_JUMP);
+	InjectHook(0x4013E0, static_cast<CAnimBlendAssociationPS*(CAnimBlendAssocGroupPS::*)(const char*)>(&CAnimBlendAssocGroupPS::CopyAnimation), PATCH_JUMP);
+	InjectHook(0x401420, static_cast<CAnimBlendAssociationPS*(CAnimBlendAssocGroupPS::*)(uint)>(&CAnimBlendAssocGroupPS::CopyAnimation), PATCH_JUMP);
 
-	InjectHook(0x401460, &CAnimBlendAssociation::ctor, PATCH_JUMP);
-	InjectHook(0x401520, &CAnimBlendAssociation::dtor, PATCH_JUMP);
-	InjectHook(0x401560, static_cast<void(CAnimBlendAssociation::*)(RpClump *clump, CAnimBlendHierarchy *anim)>(&CAnimBlendAssociation::Init), PATCH_JUMP);
-	InjectHook(0x401620, static_cast<void(CAnimBlendAssociation::*)(CAnimBlendAssociation&)>(&CAnimBlendAssociation::Init), PATCH_JUMP);
-	InjectHook(0x4016A0, &CAnimBlendAssociation::AllocateAnimBlendNodeArray, PATCH_JUMP);
-	InjectHook(0x4016F0, &CAnimBlendAssociation::FreeAnimBlendNodeArray, PATCH_JUMP);
-	InjectHook(0x401700, &CAnimBlendAssociation::SetCurrentTime, PATCH_JUMP);
-	InjectHook(0x401780, &CAnimBlendAssociation::SyncAnimation, PATCH_JUMP);
-	InjectHook(0x4017B0, &CAnimBlendAssociation::GetNode, PATCH_JUMP);
-	InjectHook(0x4017D0, &CAnimBlendAssociation::Start, PATCH_JUMP);
-	InjectHook(0x4017E0, &CAnimBlendAssociation::SetBlend, PATCH_JUMP);
-	InjectHook(0x401800, &CAnimBlendAssociation::SetDeleteCallback, PATCH_JUMP);
-	InjectHook(0x401820, &CAnimBlendAssociation::SetFinishCallback, PATCH_JUMP);
-	InjectHook(0x401840, &CAnimBlendAssociation::dtor2, PATCH_JUMP);
-	InjectHook(0x4031F0, &CAnimBlendAssociation::UpdateTime, PATCH_JUMP);
-	InjectHook(0x4032B0, &CAnimBlendAssociation::UpdateBlend, PATCH_JUMP);
+	InjectHook(0x401460, &CAnimBlendAssociationPS::ctor, PATCH_JUMP);
+	InjectHook(0x401520, &CAnimBlendAssociationPS::dtor, PATCH_JUMP);
+	InjectHook(0x401560, static_cast<void(CAnimBlendAssociationPS::*)(RpClump *clump, CAnimBlendHierarchyPS *anim)>(&CAnimBlendAssociationPS::Init), PATCH_JUMP);
+	InjectHook(0x401620, static_cast<void(CAnimBlendAssociationPS::*)(CAnimBlendAssociationPS&)>(&CAnimBlendAssociationPS::Init), PATCH_JUMP);
+	InjectHook(0x4016A0, &CAnimBlendAssociationPS::AllocateAnimBlendNodeArray, PATCH_JUMP);
+	InjectHook(0x4016F0, &CAnimBlendAssociationPS::FreeAnimBlendNodeArray, PATCH_JUMP);
+	InjectHook(0x401700, &CAnimBlendAssociationPS::SetCurrentTime, PATCH_JUMP);
+	InjectHook(0x401780, &CAnimBlendAssociationPS::SyncAnimation, PATCH_JUMP);
+	InjectHook(0x4017B0, &CAnimBlendAssociationPS::GetNode, PATCH_JUMP);
+	InjectHook(0x4017D0, &CAnimBlendAssociationPS::Start, PATCH_JUMP);
+	InjectHook(0x4017E0, &CAnimBlendAssociationPS::SetBlend, PATCH_JUMP);
+	InjectHook(0x401800, &CAnimBlendAssociationPS::SetDeleteCallback, PATCH_JUMP);
+	InjectHook(0x401820, &CAnimBlendAssociationPS::SetFinishCallback, PATCH_JUMP);
+	InjectHook(0x401840, &CAnimBlendAssociationPS::dtor2, PATCH_JUMP);
+	InjectHook(0x4031F0, &CAnimBlendAssociationPS::UpdateTime, PATCH_JUMP);
+	InjectHook(0x4032B0, &CAnimBlendAssociationPS::UpdateBlend, PATCH_JUMP);
 
-	InjectHook(0x401880, &CAnimBlendClumpData::ctor, PATCH_JUMP);
-	InjectHook(0x4018B0, &CAnimBlendClumpData::dtor, PATCH_JUMP);
-	InjectHook(0x4018F0, &CAnimBlendClumpData::SetNumberOfBones, PATCH_JUMP);
-	InjectHook(0x401930, &CAnimBlendClumpData::ForAllFrames, PATCH_JUMP);
+	InjectHook(0x401880, &CAnimBlendClumpDataPS::ctor, PATCH_JUMP);
+	InjectHook(0x4018B0, &CAnimBlendClumpDataPS::dtor, PATCH_JUMP);
+	InjectHook(0x4018F0, &CAnimBlendClumpDataPS::SetNumberOfBones, PATCH_JUMP);
+	InjectHook(0x401930, &CAnimBlendClumpDataPS::ForAllFrames, PATCH_JUMP);
 
-	InjectHook(0x4019A0, &CAnimBlendHierarchy::Shutdown, PATCH_JUMP);
-	InjectHook(0x4019C0, &CAnimBlendHierarchy::SetName, PATCH_JUMP);
-	InjectHook(0x401AB0, &CAnimBlendHierarchy::RemoveAnimSequences, PATCH_JUMP);
-	InjectHook(0x4019E0, &CAnimBlendHierarchy::CalcTotalTime, PATCH_JUMP);
-	InjectHook(0x401A80, &CAnimBlendHierarchy::RemoveQuaternionFlips, PATCH_JUMP);
-	InjectHook(0x401AD0, &CAnimBlendHierarchy::Uncompress, PATCH_JUMP);
-	InjectHook(0x401B00, &CAnimBlendHierarchy::RemoveUncompressedData, PATCH_JUMP);
+	InjectHook(0x4019A0, &CAnimBlendHierarchyPS::Shutdown, PATCH_JUMP);
+	InjectHook(0x4019C0, &CAnimBlendHierarchyPS::SetName, PATCH_JUMP);
+	InjectHook(0x401AB0, &CAnimBlendHierarchyPS::RemoveAnimSequences, PATCH_JUMP);
+	InjectHook(0x4019E0, &CAnimBlendHierarchyPS::CalcTotalTime, PATCH_JUMP);
+	InjectHook(0x401A80, &CAnimBlendHierarchyPS::RemoveQuaternionFlips, PATCH_JUMP);
+	InjectHook(0x401AD0, &CAnimBlendHierarchyPS::Uncompress, PATCH_JUMP);
+	InjectHook(0x401B00, &CAnimBlendHierarchyPS::RemoveUncompressedData, PATCH_JUMP);
 
-	InjectHook(0x401B10, &CAnimBlendNode::Init, PATCH_JUMP);
-	InjectHook(0x401B30, &CAnimBlendNode::Update, PATCH_JUMP);
-	InjectHook(0x401DC0, &CAnimBlendNode::NextKeyFrame, PATCH_JUMP);
-	InjectHook(0x401E70, &CAnimBlendNode::CalcDeltas, PATCH_JUMP);
-	InjectHook(0x401FE0, &CAnimBlendNode::GetCurrentTranslation, PATCH_JUMP);
-	InjectHook(0x402110, &CAnimBlendNode::GetEndTranslation, PATCH_JUMP);
-	InjectHook(0x4021B0, &CAnimBlendNode::FindKeyFrame, PATCH_JUMP);
+	InjectHook(0x401B10, &CAnimBlendNodePS::Init, PATCH_JUMP);
+	InjectHook(0x401B30, &CAnimBlendNodePS::Update, PATCH_JUMP);
+	InjectHook(0x401DC0, &CAnimBlendNodePS::NextKeyFrame, PATCH_JUMP);
+	InjectHook(0x401E70, &CAnimBlendNodePS::CalcDeltas, PATCH_JUMP);
+	InjectHook(0x401FE0, &CAnimBlendNodePS::GetCurrentTranslation, PATCH_JUMP);
+	InjectHook(0x402110, &CAnimBlendNodePS::GetEndTranslation, PATCH_JUMP);
+	InjectHook(0x4021B0, &CAnimBlendNodePS::FindKeyFrame, PATCH_JUMP);
 
-	InjectHook(0x4022D0, &CAnimBlendSequence::ctor, PATCH_JUMP);
-	InjectHook(0x402300, &CAnimBlendSequence::dtor, PATCH_JUMP);
-	InjectHook(0x402330, &CAnimBlendSequence::SetName, PATCH_JUMP);
-	InjectHook(0x402350, &CAnimBlendSequence::SetNumFrames, PATCH_JUMP);
-	InjectHook(0x4023A0, &CAnimBlendSequence::RemoveQuaternionFlips, PATCH_JUMP);
-	InjectHook(0x402470, &CAnimBlendSequence::dtor2, PATCH_JUMP);
+	InjectHook(0x4022D0, &CAnimBlendSequencePS::ctor, PATCH_JUMP);
+	InjectHook(0x402300, &CAnimBlendSequencePS::dtor, PATCH_JUMP);
+	InjectHook(0x402330, &CAnimBlendSequencePS::SetName, PATCH_JUMP);
+	InjectHook(0x402350, &CAnimBlendSequencePS::SetNumFrames, PATCH_JUMP);
+	InjectHook(0x4023A0, &CAnimBlendSequencePS::RemoveQuaternionFlips, PATCH_JUMP);
+	InjectHook(0x402470, &CAnimBlendSequencePS::dtor2, PATCH_JUMP);
 
-	InjectHook(0x403380, CAnimManager::Initialise, PATCH_JUMP);
-	InjectHook(0x4033B0, CAnimManager::Shutdown, PATCH_JUMP);
-	InjectHook(0x403410, CAnimManager::UncompressAnimation, PATCH_JUMP);
-	InjectHook(0x4034A0, CAnimManager::GetAnimationBlock, PATCH_JUMP);
-	InjectHook(0x4034F0, CAnimManager::GetAnimation, PATCH_JUMP);
-	InjectHook(0x4035B0, CAnimManager::GetAnimGroupName, PATCH_JUMP);
-	InjectHook(0x4035C0, (CAnimBlendAssociation*(*)(int, int))&CAnimManager::CreateAnimAssociation, PATCH_JUMP);
-	InjectHook(0x4035E0, (CAnimBlendAssociation *(*)(int, int))CAnimManager::GetAnimAssociation, PATCH_JUMP);
-	InjectHook(0x403600, (CAnimBlendAssociation *(*)(int, const char*))CAnimManager::GetAnimAssociation, PATCH_JUMP);
-	InjectHook(0x403620, CAnimManager::AddAnimation, PATCH_JUMP);
-	InjectHook(0x4036A0, CAnimManager::AddAnimationAndSync, PATCH_JUMP);
-	InjectHook(0x403710, CAnimManager::BlendAnimation, PATCH_JUMP);
-	InjectHook(0x4038F0, CAnimManager::LoadAnimFiles, PATCH_JUMP);
-	InjectHook(0x403A10, (void (*)(const char*))CAnimManager::LoadAnimFile, PATCH_JUMP);
-	InjectHook(0x403A40, (void (*)(int, bool))CAnimManager::LoadAnimFile, PATCH_JUMP);
-	InjectHook(0x404320, CAnimManager::RemoveLastAnimFile, PATCH_JUMP);
+	InjectHook(0x403380, CAnimManagerPS::Initialise, PATCH_JUMP);
+	InjectHook(0x4033B0, CAnimManagerPS::Shutdown, PATCH_JUMP);
+	InjectHook(0x403410, CAnimManagerPS::UncompressAnimation, PATCH_JUMP);
+	InjectHook(0x4034A0, CAnimManagerPS::GetAnimationBlock, PATCH_JUMP);
+	InjectHook(0x4034F0, (CAnimBlendHierarchyPS * (*)(const char*, CAnimBlock*))CAnimManagerPS::GetAnimation, PATCH_JUMP);
+	InjectHook(0x4035B0, CAnimManagerPS::GetAnimGroupName, PATCH_JUMP);
+	InjectHook(0x4035C0, (CAnimBlendAssociationPS*(*)(int, int))&CAnimManagerPS::CreateAnimAssociation, PATCH_JUMP);
+	InjectHook(0x4035E0, (CAnimBlendAssociationPS *(*)(int, int))CAnimManagerPS::GetAnimAssociation, PATCH_JUMP);
+	InjectHook(0x403600, (CAnimBlendAssociationPS *(*)(int, const char*))CAnimManagerPS::GetAnimAssociation, PATCH_JUMP);
+	InjectHook(0x403620, CAnimManagerPS::AddAnimation, PATCH_JUMP);
+	InjectHook(0x4036A0, CAnimManagerPS::AddAnimationAndSync, PATCH_JUMP);
+	InjectHook(0x403710, CAnimManagerPS::BlendAnimation, PATCH_JUMP);
+	InjectHook(0x4038F0, CAnimManagerPS::LoadAnimFiles, PATCH_JUMP);
+	InjectHook(0x403A10, (void (*)(const char*))CAnimManagerPS::LoadAnimFile, PATCH_JUMP);
+	InjectHook(0x403A40, (void (*)(int, bool))CAnimManagerPS::LoadAnimFile, PATCH_JUMP);
+	InjectHook(0x404320, CAnimManagerPS::RemoveLastAnimFile, PATCH_JUMP);
 
-	InjectHook(0x4024B0, RpAnimBlendClumpUpdateAnimations, PATCH_JUMP);
-	InjectHook(0x4031B0, (CAnimBlendAssociation *(*)(RpClump*))RpAnimBlendClumpGetFirstAssociation, PATCH_JUMP);
-	InjectHook(0x405240, AnimBlendClumpDestroy, PATCH_JUMP);
-	InjectHook(0x4052A0, RpAnimBlendAllocateData, PATCH_JUMP);
-	InjectHook(0x405430, RpAnimBlendClumpFindFrame, PATCH_JUMP);
-	InjectHook(0x405460, RpAnimBlendClumpFillFrameArray, PATCH_JUMP);
-	InjectHook(0x405480, RpAnimBlendClumpInit, PATCH_JUMP);
-	InjectHook(0x405500, RpAnimBlendClumpIsInitialized, PATCH_JUMP);
-	InjectHook(0x405520, RpAnimBlendClumpSetBlendDeltas, PATCH_JUMP);
-	InjectHook(0x405560, RpAnimBlendClumpRemoveAllAssociations, PATCH_JUMP);
-	InjectHook(0x405570, RpAnimBlendClumpRemoveAssociations, PATCH_JUMP);
-	InjectHook(0x4055C0, RpAnimBlendClumpGetAssociation, PATCH_JUMP);
-	InjectHook(0x4055F0, RpAnimBlendClumpGetMainAssociation, PATCH_JUMP);
-	InjectHook(0x405680, RpAnimBlendClumpGetMainPartialAssociation, PATCH_JUMP);
-	InjectHook(0x4056D0, RpAnimBlendClumpGetMainAssociation_N, PATCH_JUMP);
-	InjectHook(0x405710, RpAnimBlendClumpGetMainPartialAssociation_N, PATCH_JUMP);
-	InjectHook(0x405750, (CAnimBlendAssociation *(*)(RpClump*, uint))RpAnimBlendClumpGetFirstAssociation, PATCH_JUMP);
-	InjectHook(0x405780, (CAnimBlendAssociation *(*)(CAnimBlendAssociation*))RpAnimBlendGetNextAssociation, PATCH_JUMP);
-	InjectHook(0x4057A0, (CAnimBlendAssociation *(*)(CAnimBlendAssociation*, uint))RpAnimBlendGetNextAssociation, PATCH_JUMP);
+	InjectHook(0x4024B0, RpAnimBlendClumpUpdateAnimationsPS, PATCH_JUMP);
+	InjectHook(0x4031B0, (CAnimBlendAssociationPS *(*)(RpClump*))RpAnimBlendClumpGetFirstAssociationPS, PATCH_JUMP);
+	InjectHook(0x405240, AnimBlendClumpDestroyPS, PATCH_JUMP);
+	InjectHook(0x4052A0, RpAnimBlendAllocateDataPS, PATCH_JUMP);
+	InjectHook(0x405430, RpAnimBlendClumpFindFramePS, PATCH_JUMP);
+	InjectHook(0x405460, RpAnimBlendClumpFillFrameArrayPS, PATCH_JUMP);
+	InjectHook(0x405480, RpAnimBlendClumpInitPS, PATCH_JUMP);
+	InjectHook(0x405500, RpAnimBlendClumpIsInitializedPS, PATCH_JUMP);
+	InjectHook(0x405520, RpAnimBlendClumpSetBlendDeltasPS, PATCH_JUMP);
+	InjectHook(0x405560, RpAnimBlendClumpRemoveAllAssociationsPS, PATCH_JUMP);
+	InjectHook(0x405570, RpAnimBlendClumpRemoveAssociationsPS, PATCH_JUMP);
+	InjectHook(0x4055C0, RpAnimBlendClumpGetAssociationPS, PATCH_JUMP);
+	InjectHook(0x4055F0, RpAnimBlendClumpGetMainAssociationPS, PATCH_JUMP);
+	InjectHook(0x405680, RpAnimBlendClumpGetMainPartialAssociationPS, PATCH_JUMP);
+	InjectHook(0x4056D0, RpAnimBlendClumpGetMainAssociation_NPS, PATCH_JUMP);
+	InjectHook(0x405710, RpAnimBlendClumpGetMainPartialAssociation_NPS, PATCH_JUMP);
+	InjectHook(0x405750, (CAnimBlendAssociationPS *(*)(RpClump*, uint))RpAnimBlendClumpGetFirstAssociationPS, PATCH_JUMP);
+	InjectHook(0x405780, (CAnimBlendAssociationPS *(*)(CAnimBlendAssociationPS*))RpAnimBlendGetNextAssociationPS, PATCH_JUMP);
+	InjectHook(0x4057A0, (CAnimBlendAssociationPS *(*)(CAnimBlendAssociationPS*, uint))RpAnimBlendGetNextAssociationPS, PATCH_JUMP);
 
-	InjectHook(0x4F8920, &CClumpModelInfo::CreateInstance, PATCH_JUMP);
-	InjectHook(0x4F8830, &CClumpModelInfo::SetClump, PATCH_JUMP);
-	InjectHook(0x510210, &CPedModelInfo::SetClump, PATCH_JUMP);
-	InjectHook(0x473FC6, &DeleteRwObject_hook);
-	InjectHook(0x50BAD0, &CModelInfo::AddPedModel, PATCH_JUMP);
-	Patch(0x5FE004, &CPedModelInfo::DeleteRwObject);
+	InjectHook(0x4F8920, &CClumpModelInfoPS::CreateInstance, PATCH_JUMP);
+	InjectHook(0x4F8830, &CClumpModelInfoPS::SetClump, PATCH_JUMP);
+	InjectHook(0x510210, &CPedModelInfoPS::SetClump, PATCH_JUMP);
+	
+	static auto CEntity__DeleteRwObject_hook = safetyhook::create_mid(0x473FC6, +[](SafetyHookContext& regs)
+		{
+			RpClump* clump = (RpClump*)regs.eax;
+			assert(clump->object.type == rpCLUMP);
+			RpClumpForAllAtomics(clump, AtomicRemoveAnimFromSkinCBPS, NULL);
+		});
+	InjectHook(0x50BAD0, &CModelInfoPS::AddPedModel, PATCH_JUMP);
+	Patch(0x5FE004, &CPedModelInfoPS::DeleteRwObject);
 
 	// patch CModelInfo::ShutDown() instead of rewriting that weird code
-	Patch(0x50B3B9+2, &CModelInfo::ms_pedModelStore);
-	Patch(0x50B6EC, &CModelInfo::ms_pedModelStore);
-	Patch(0x50B6F4, &CModelInfo::ms_pedModelStore);
-	Patch(0x50B70B, &CModelInfo::ms_pedModelStore);
-	Patch(0x50B708, (BYTE)sizeof(CPedModelInfo));
+	//Patch(0x50B3B9+2, &CModelInfoPS::ms_pedModelStore);
+	//Patch(0x50B6EC, &CModelInfoPS::ms_pedModelStore);
+	//Patch(0x50B6F4, &CModelInfoPS::ms_pedModelStore);
+	//Patch(0x50B70B, &CModelInfoPS::ms_pedModelStore);
+	//Patch(0x50B708, (BYTE)sizeof(CPedModelInfoPS));
 
-	InterceptCall(&InitialiseGame, InitialiseGame_hook, 0x582E6C);
+	plugin::Events::initPoolsEvent.after += []()
+		{
+			CCutsceneObjectPS::objectExt.clear();
+			//int32 numObjects = CPools::GetObjectPool()->m_nSize;
+			//CCutsceneObjectPS::objectExt.resize(numObjects);
+		};
+
+	shutdownModelInfoEvent += []()
+		{
+			for (int i = 0; i < CModelInfoPS::ms_pedModelStore.numElements; i++)
+				CModelInfoPS::ms_pedModelStore.objects[i].Shutdown();
+			CModelInfoPS::ms_pedModelStore.numElements = 0;
+		};
+
+	plugin::Events::initGameEvent.before += InitialiseGame_hook;
 
 	// bat FX
 	extern void CSpecialFX__Update_Patch();
@@ -326,15 +331,21 @@ patch10(void)
 	InjectHook(0x518D9C+5, 0x518DBE, PATCH_JUMP);
 
 #ifdef ADAPTHIERARCHY
-	InjectHook(0x404D3A, cutscene_copyanimation_hook);
+	//InjectHook(0x404D3A, cutscene_copyanimation_hook);
+	static auto CCutsceneMgr__SetCutsceneAnim_CopyAnimation = safetyhook::create_mid(0x404D34, +[](SafetyHookContext& regs)
+		{
+			RpClump* clump = (RpClump*)regs.ebx;
+			CAnimBlendAssocGroupPS& group = (CAnimBlendAssocGroupPS&)CCutsceneMgr::ms_cutsceneAssociations;
+			const char* name = (const char*)(regs.eax);
+			regs.eax = (uintptr)group.CopyAnimationForClump(name, clump);
+			regs.eip = 0x404D3F;
+		});
 #endif
 
 	pedikhooks();
 	pedhooks();
 	objecthooks();
 	handhooks();
-
-	//dumpAnimGroups();
 
 	// DONE:
 	//	-CCutsceneHead::CCutsceneHead
@@ -377,4 +388,10 @@ DllMain(HINSTANCE hInst, DWORD reason, LPVOID)
 	}
 
 	return TRUE;
+}
+
+extern "C" __declspec(dllexport)
+uint32_t GetBuildNumber()
+{
+	return BUILD_ID;
 }

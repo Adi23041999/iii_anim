@@ -599,7 +599,7 @@ namespace XmlLibrary
     {
       ParseSpaces();
 
-      std::auto_ptr<Comment> pElem(ParseComment());
+      std::unique_ptr<Comment> pElem(ParseComment());
       if(NULL == pElem.get())
         break;
     }
@@ -755,7 +755,7 @@ namespace XmlLibrary
     if(!ParseEq() || !ParseAttValue(strValue))
       RaiseSyntaxError();
 
-    std::auto_ptr<Attribute> pAttrib(new Attribute(strName, strValue));
+    std::unique_ptr<Attribute> pAttrib(new Attribute(strName, strValue));
     pElem->Add(pAttrib.release());
 
     return(true);
@@ -791,7 +791,7 @@ namespace XmlLibrary
     if(!ParseName(strName))
       RaiseSyntaxError();
 
-    std::auto_ptr<Tag> pElem(new Tag(strName));
+    std::unique_ptr<Tag> pElem(new Tag(strName));
 
     while(ParseSpaces() && ParseAttribute(pElem.get()))
       ;
@@ -820,7 +820,7 @@ namespace XmlLibrary
 
   bool Parser::ParseMarkup(Element& element)
   {
-    std::auto_ptr<Comment> pComment(ParseComment());
+    std::unique_ptr<Comment> pComment(ParseComment());
     if(NULL != pComment.get())
     {
       if(!element.Add(pComment.release()))
@@ -831,7 +831,7 @@ namespace XmlLibrary
     if(ParseCDATA(element))
       return(true);
 
-    std::auto_ptr<Tag> pTag(ParseElement());
+    std::unique_ptr<Tag> pTag(ParseElement());
     if(NULL != pTag.get())
     {
       if(!element.Add(pTag.release()))
@@ -894,7 +894,7 @@ namespace XmlLibrary
 
   Tag* Parser::ParseElement(void)
   {
-    std::auto_ptr<Tag> pTag(ParseTagBegining());
+    std::unique_ptr<Tag> pTag(ParseTagBegining());
     if(pTag.get() == NULL)
       return(NULL);
 
@@ -921,7 +921,7 @@ namespace XmlLibrary
     ParseXMLDecl();
     ParseMiscs();
 
-    std::auto_ptr<Element> pElem(ParseElement());
+    std::unique_ptr<Element> pElem(ParseElement());
     if(NULL == pElem.get())
       RaiseSyntaxError();
 
@@ -936,7 +936,7 @@ namespace XmlLibrary
     m_nLine             = 1;
     m_nColumn           = 1;
 
-    std::auto_ptr<Element> temp(ParseDocument());
+    std::unique_ptr<Element> temp(ParseDocument());
     m_pRootElem=temp;
 
     return(*m_pRootElem);
@@ -951,8 +951,8 @@ namespace XmlLibrary
     m_nLine             = 1;
     m_nColumn           = 1;
 
-    std::auto_ptr<Element> temp(ParseDocument());
-    m_pRootElem=temp;
+    std::unique_ptr<Element> temp(ParseDocument());
+    m_pRootElem=std::move(temp);
 
     return(*m_pRootElem);
   }

@@ -1,5 +1,6 @@
 #include "XMLConfigure.h"
 #include <algorithm>
+#include "CCutsceneMgr.h"
 
 const char *XMLConfigure::XML_ATTRIBUTE_ID = "ID";
 const char *XMLConfigure::XML_ATTRIBUTE_NAME = "NAME";
@@ -66,11 +67,11 @@ void HandState::Init()
 
 	m_Color.r = 255; m_Color.g = 255; m_Color.b = 255; m_Color.a = 255;
 
-	m_Gender = CCutsceneHand::GENDER_MALE;
-	m_Race = CCutsceneHand::RACE_WHITE;
+	m_Gender = CCutsceneHandPS::GENDER_MALE;
+	m_Race = CCutsceneHandPS::RACE_WHITE;
 
-	m_Stature = CCutsceneHand::STATURE_1;
-	m_Prop = CCutsceneHand::PROP_NONE;
+	m_Stature = CCutsceneHandPS::STATURE_1;
+	m_Prop = CCutsceneHandPS::PROP_NONE;
 }
 
 HandState &HandState::operator=(const HandState &right)
@@ -106,13 +107,13 @@ HandState &HandState::operator=(const HandState &right)
 
 bool XMLConfigure::IsCutsceneRunning(const std::string &name)
 {
-	return CCutsceneHand::IsCutsceneRunning(name);
+	return CCutsceneHandPS::IsCutsceneRunning(name);
 }
 
 void XMLConfigure::Init()
 {
 	m_CutsceneName = "";
-	m_HandSide = CCutsceneHand::HANDEDNESS_BOTH;
+	m_HandSide = CCutsceneHandPS::HANDEDNESS_BOTH;
 	m_curElemet = m_xmlRoot;
 
 	_handstate18.Init();
@@ -121,11 +122,11 @@ void XMLConfigure::Init()
 	m_LeftHand.Init();
 }
 
-extern int CCutsceneMgr__GetCutsceneTimeInMilleseconds();
+//extern int CCutsceneMgr__GetCutsceneTimeInMilleseconds();
 XMLConfigure::XMLConfigure(XmlLibrary::Element &root, int player)
 {
 	m_xmlRoot = &root;
-	m_fCutsceneTime = CCutsceneMgr__GetCutsceneTimeInMilleseconds();
+	m_fCutsceneTime = CCutsceneMgr::GetCutsceneTimeInMilleseconds();
 	m_nModelIndex = player;
 
 	_handstate18.Init();
@@ -213,7 +214,7 @@ void XMLConfigure::Hand()
 {
 	const XmlLibrary::AttributeVector *attributes = m_curElemet->GetAttributes();
 
-	CCutsceneHand::Handedness savedHandSide;
+	CCutsceneHandPS::Handedness savedHandSide;
 	HandState saved18;
 	HandState saved74;
 
@@ -257,7 +258,7 @@ void XMLConfigure::Character()
 
 		if ( it != attributes->end() )
 		{
-			int mi = CCutsceneHand::GetModelIndexFromName((*it)->Value().c_str());
+			int mi = CCutsceneHandPS::GetModelIndexFromName((*it)->Value().c_str());
 
 			if ( mi != -1 && mi != -3 && mi != m_nModelIndex )
 				return;
@@ -274,9 +275,9 @@ void XMLConfigure::Evaluate()
 	Process();
 }
 
-HandState &XMLConfigure::GetHand(CCutsceneHand::Handedness hand)
+HandState &XMLConfigure::GetHand(CCutsceneHandPS::Handedness hand)
 {
-	if ( hand == CCutsceneHand::HANDEDNESS_RIGHT )
+	if ( hand == CCutsceneHandPS::HANDEDNESS_RIGHT )
 		return m_RightHand;
 	else
 		return m_LeftHand;
@@ -292,13 +293,13 @@ void XMLConfigure::HandSide(const XmlLibrary::AttributeVector *attributes)
 		if ( it != attributes->end() )
 		{
 			if ( !stricmp((*it)->Value().c_str(), XML_ATTRIBUTE_RIGHT) )
-				m_HandSide = CCutsceneHand::HANDEDNESS_RIGHT;
+				m_HandSide = CCutsceneHandPS::HANDEDNESS_RIGHT;
 			else if ( !stricmp((*it)->Value().c_str(), XML_ATTRIBUTE_LEFT) )
-				m_HandSide = CCutsceneHand::HANDEDNESS_LEFT;
+				m_HandSide = CCutsceneHandPS::HANDEDNESS_LEFT;
 			else if ( !stricmp((*it)->Value().c_str(), XML_ATTRIBUTE_BOTH) )
-				m_HandSide = CCutsceneHand::HANDEDNESS_BOTH;
+				m_HandSide = CCutsceneHandPS::HANDEDNESS_BOTH;
 			else
-				m_HandSide = CCutsceneHand::HANDEDNESS_UNDEFINED;
+				m_HandSide = CCutsceneHandPS::HANDEDNESS_UNDEFINED;
 		}
 	}
 }
@@ -315,17 +316,17 @@ void XMLConfigure::HandModel(const XmlLibrary::AttributeVector *attributes)
 			if ( !stricmp((*it)->Value().c_str(), HAND_MODEL_ORIGINAL) )
 				modelname = "";
 
-			if ( m_HandSide == CCutsceneHand::HANDEDNESS_RIGHT )
+			if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_RIGHT )
 			{
 				_handstate18.m_Model = modelname;
 				m_RightHand.m_Model = modelname;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_LEFT )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_LEFT )
 			{
 				_handstate74.m_Model = modelname;
 				m_LeftHand.m_Model = modelname;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_BOTH )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_BOTH )
 			{
 				_handstate18.m_Model = modelname;
 				m_RightHand.m_Model = modelname;
@@ -345,24 +346,24 @@ void XMLConfigure::HandGender(const XmlLibrary::AttributeVector *attributes)
 
 		if ( it != attributes->end() )
 		{
-			CCutsceneHand::Gender gender = CCutsceneHand::GENDER_MALE;
+			CCutsceneHandPS::Gender gender = CCutsceneHandPS::GENDER_MALE;
 
 			if ( !stricmp((*it)->Value().c_str(), XML_ATTRIBUTE_MALE) )
-				gender = CCutsceneHand::GENDER_MALE;
+				gender = CCutsceneHandPS::GENDER_MALE;
 			else if ( !stricmp((*it)->Value().c_str(), XML_ATTRIBUTE_FEMALE) )
-				gender = CCutsceneHand::GENDER_FEMALE;
+				gender = CCutsceneHandPS::GENDER_FEMALE;
 
-			if ( m_HandSide == CCutsceneHand::HANDEDNESS_RIGHT )
+			if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_RIGHT )
 			{
 				_handstate18.m_Gender = gender;
 				m_RightHand.m_Gender = gender;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_LEFT )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_LEFT )
 			{
 				_handstate74.m_Gender = gender;
 				m_LeftHand.m_Gender = gender;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_BOTH )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_BOTH )
 			{
 				_handstate18.m_Gender = gender;
 				m_RightHand.m_Gender = gender;
@@ -382,24 +383,24 @@ void XMLConfigure::HandRace(const XmlLibrary::AttributeVector *attributes)
 
 		if ( it != attributes->end() )
 		{
-			CCutsceneHand::Race race = CCutsceneHand::RACE_WHITE;
+			CCutsceneHandPS::Race race = CCutsceneHandPS::RACE_WHITE;
 
 			if ( !stricmp((*it)->Value().c_str(), XML_ATTRIBUTE_BLACK) )
-				race = CCutsceneHand::RACE_BLACK;
+				race = CCutsceneHandPS::RACE_BLACK;
 			else if ( !stricmp((*it)->Value().c_str(), XML_ATTRIBUTE_WHITE) )
-				race = CCutsceneHand::RACE_WHITE;
+				race = CCutsceneHandPS::RACE_WHITE;
 
-			if ( m_HandSide == CCutsceneHand::HANDEDNESS_RIGHT )
+			if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_RIGHT )
 			{
 				_handstate18.m_Race = race;
 				m_RightHand.m_Race = race;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_LEFT )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_LEFT )
 			{
 				_handstate74.m_Race = race;
 				m_LeftHand.m_Race = race;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_BOTH )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_BOTH )
 			{
 				_handstate18.m_Race = race;
 				m_RightHand.m_Race = race;
@@ -422,17 +423,17 @@ void XMLConfigure::HandScaleX(const XmlLibrary::AttributeVector *attributes)
 			float val;
 			sscanf((*it)->Value().c_str(), "%f", &val);
 
-			if ( m_HandSide == CCutsceneHand::HANDEDNESS_RIGHT )
+			if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_RIGHT )
 			{
 				_handstate18.m_vecScale.x = val;
 				m_RightHand.m_vecScale.x = val;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_LEFT )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_LEFT )
 			{
 				_handstate74.m_vecScale.x = val;
 				m_LeftHand.m_vecScale.x = val;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_BOTH )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_BOTH )
 			{
 				_handstate18.m_vecScale.x = val;
 				m_RightHand.m_vecScale.x = val;
@@ -455,17 +456,17 @@ void XMLConfigure::HandScaleY(const XmlLibrary::AttributeVector *attributes)
 			float val;
 			sscanf((*it)->Value().c_str(), "%f", &val);
 
-			if ( m_HandSide == CCutsceneHand::HANDEDNESS_RIGHT )
+			if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_RIGHT )
 			{
 				_handstate18.m_vecScale.y = val;
 				m_RightHand.m_vecScale.y = val;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_LEFT )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_LEFT )
 			{
 				_handstate74.m_vecScale.y = val;
 				m_LeftHand.m_vecScale.y = val;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_BOTH )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_BOTH )
 			{
 				_handstate18.m_vecScale.y = val;
 				m_RightHand.m_vecScale.y = val;
@@ -488,17 +489,17 @@ void XMLConfigure::HandScaleZ(const XmlLibrary::AttributeVector *attributes)
 			float val;
 			sscanf((*it)->Value().c_str(), "%f", &val);
 
-			if ( m_HandSide == CCutsceneHand::HANDEDNESS_RIGHT )
+			if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_RIGHT )
 			{
 				_handstate18.m_vecScale.z = val;
 				m_RightHand.m_vecScale.z = val;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_LEFT )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_LEFT )
 			{
 				_handstate74.m_vecScale.z = val;
 				m_LeftHand.m_vecScale.z = val;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_BOTH )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_BOTH )
 			{
 				_handstate18.m_vecScale.z = val;
 				m_RightHand.m_vecScale.z = val;
@@ -521,17 +522,17 @@ void XMLConfigure::HandRotateX(const XmlLibrary::AttributeVector *attributes)
 			float val;
 			sscanf((*it)->Value().c_str(), "%f", &val);
 
-			if ( m_HandSide == CCutsceneHand::HANDEDNESS_RIGHT )
+			if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_RIGHT )
 			{
 				_handstate18.m_vecRotate.x = val;
 				m_RightHand.m_vecRotate.x = val;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_LEFT )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_LEFT )
 			{
 				_handstate74.m_vecRotate.x = val;
 				m_LeftHand.m_vecRotate.x = val;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_BOTH )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_BOTH )
 			{
 				_handstate18.m_vecRotate.x = val;
 				m_RightHand.m_vecRotate.x = val;
@@ -554,17 +555,17 @@ void XMLConfigure::HandRotateY(const XmlLibrary::AttributeVector *attributes)
 			float val;
 			sscanf((*it)->Value().c_str(), "%f", &val);
 
-			if ( m_HandSide == CCutsceneHand::HANDEDNESS_RIGHT )
+			if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_RIGHT )
 			{
 				_handstate18.m_vecRotate.y = val;
 				m_RightHand.m_vecRotate.y = val;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_LEFT )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_LEFT )
 			{
 				_handstate74.m_vecRotate.y = val;
 				m_LeftHand.m_vecRotate.y = val;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_BOTH )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_BOTH )
 			{
 				_handstate18.m_vecRotate.y = val;
 				m_RightHand.m_vecRotate.y = val;
@@ -587,17 +588,17 @@ void XMLConfigure::HandRotateZ(const XmlLibrary::AttributeVector *attributes)
 			float val;
 			sscanf((*it)->Value().c_str(), "%f", &val);
 
-			if ( m_HandSide == CCutsceneHand::HANDEDNESS_RIGHT )
+			if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_RIGHT )
 			{
 				_handstate18.m_vecRotate.z = val;
 				m_RightHand.m_vecRotate.z = val;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_LEFT )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_LEFT )
 			{
 				_handstate74.m_vecRotate.z = val;
 				m_LeftHand.m_vecRotate.z = val;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_BOTH )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_BOTH )
 			{
 				_handstate18.m_vecRotate.z = val;
 				m_RightHand.m_vecRotate.z = val;
@@ -620,17 +621,17 @@ void XMLConfigure::HandPositionX(const XmlLibrary::AttributeVector *attributes)
 			float val;
 			sscanf((*it)->Value().c_str(), "%f", &val);
 
-			if ( m_HandSide == CCutsceneHand::HANDEDNESS_RIGHT )
+			if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_RIGHT )
 			{
 				_handstate18.m_vecPos.x = val;
 				m_RightHand.m_vecPos.x = val;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_LEFT )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_LEFT )
 			{
 				_handstate74.m_vecPos.x = val;
 				m_LeftHand.m_vecPos.x = val;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_BOTH )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_BOTH )
 			{
 				_handstate18.m_vecPos.x = val;
 				m_RightHand.m_vecPos.x = val;
@@ -653,17 +654,17 @@ void XMLConfigure::HandPositionY(const XmlLibrary::AttributeVector *attributes)
 			float val;
 			sscanf((*it)->Value().c_str(), "%f", &val);
 
-			if ( m_HandSide == CCutsceneHand::HANDEDNESS_RIGHT )
+			if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_RIGHT )
 			{
 				_handstate18.m_vecPos.y = val;
 				m_RightHand.m_vecPos.y = val;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_LEFT )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_LEFT )
 			{
 				_handstate74.m_vecPos.y = val;
 				m_LeftHand.m_vecPos.y = val;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_BOTH )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_BOTH )
 			{
 				_handstate18.m_vecPos.y = val;
 				m_RightHand.m_vecPos.y = val;
@@ -686,17 +687,17 @@ void XMLConfigure::HandPositionZ(const XmlLibrary::AttributeVector *attributes)
 			float val;
 			sscanf((*it)->Value().c_str(), "%f", &val);
 
-			if ( m_HandSide == CCutsceneHand::HANDEDNESS_RIGHT )
+			if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_RIGHT )
 			{
 				_handstate18.m_vecPos.z = val;
 				m_RightHand.m_vecPos.z = val;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_LEFT )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_LEFT )
 			{
 				_handstate74.m_vecPos.z = val;
 				m_LeftHand.m_vecPos.z = val;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_BOTH )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_BOTH )
 			{
 				_handstate18.m_vecPos.z = val;
 				m_RightHand.m_vecPos.z = val;
@@ -719,17 +720,17 @@ void XMLConfigure::HandColourRed(const XmlLibrary::AttributeVector *attributes)
 			int val;
 			sscanf((*it)->Value().c_str(), "%d", &val);
 
-			if ( m_HandSide == CCutsceneHand::HANDEDNESS_RIGHT )
+			if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_RIGHT )
 			{
 				_handstate18.m_Color.r = val;
 				m_RightHand.m_Color.r = val;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_LEFT )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_LEFT )
 			{
 				_handstate74.m_Color.r = val;
 				m_LeftHand.m_Color.r = val;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_BOTH )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_BOTH )
 			{
 				_handstate18.m_Color.r = val;
 				m_RightHand.m_Color.r = val;
@@ -752,17 +753,17 @@ void XMLConfigure::HandColourGreen(const XmlLibrary::AttributeVector *attributes
 			int val;
 			sscanf((*it)->Value().c_str(), "%d", &val);
 
-			if ( m_HandSide == CCutsceneHand::HANDEDNESS_RIGHT )
+			if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_RIGHT )
 			{
 				_handstate18.m_Color.g = val;
 				m_RightHand.m_Color.g = val;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_LEFT )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_LEFT )
 			{
 				_handstate74.m_Color.g = val;
 				m_LeftHand.m_Color.g = val;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_BOTH )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_BOTH )
 			{
 				_handstate18.m_Color.g = val;
 				m_RightHand.m_Color.g = val;
@@ -785,17 +786,17 @@ void XMLConfigure::HandColourBlue(const XmlLibrary::AttributeVector *attributes)
 			int val;
 			sscanf((*it)->Value().c_str(), "%d", &val);
 
-			if ( m_HandSide == CCutsceneHand::HANDEDNESS_RIGHT )
+			if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_RIGHT )
 			{
 				_handstate18.m_Color.b = val;
 				m_RightHand.m_Color.b = val;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_LEFT )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_LEFT )
 			{
 				_handstate74.m_Color.b = val;
 				m_LeftHand.m_Color.b = val;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_BOTH )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_BOTH )
 			{
 				_handstate18.m_Color.b = val;
 				m_RightHand.m_Color.b = val;
@@ -823,17 +824,17 @@ void XMLConfigure::AnimationCutsceneStart(const XmlLibrary::AttributeVector *att
 
 			if ( m_fCutsceneTime > val )
 			{
-				if ( m_HandSide == CCutsceneHand::HANDEDNESS_RIGHT )
+				if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_RIGHT )
 				{
 					_handstate18.m_fAnimCutsceneStart = val;
 					m_RightHand.m_fAnimCutsceneStart = val;
 				}
-				else if ( m_HandSide == CCutsceneHand::HANDEDNESS_LEFT )
+				else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_LEFT )
 				{
 					_handstate74.m_fAnimCutsceneStart = val;
 					m_LeftHand.m_fAnimCutsceneStart = val;
 				}
-				else if ( m_HandSide == CCutsceneHand::HANDEDNESS_BOTH )
+				else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_BOTH )
 				{
 					_handstate18.m_fAnimCutsceneStart = val;
 					m_RightHand.m_fAnimCutsceneStart = val;
@@ -861,17 +862,17 @@ void XMLConfigure::AnimationCutsceneEnd(const XmlLibrary::AttributeVector *attri
 
 			if ( m_fCutsceneTime > val )
 			{
-				if ( m_HandSide == CCutsceneHand::HANDEDNESS_RIGHT )
+				if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_RIGHT )
 				{
 					_handstate18.m_fAnimCutsceneEnd = val;
 					m_RightHand.m_fAnimCutsceneEnd = val;
 				}
-				else if ( m_HandSide == CCutsceneHand::HANDEDNESS_LEFT )
+				else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_LEFT )
 				{
 					_handstate74.m_fAnimCutsceneEnd = val;
 					m_LeftHand.m_fAnimCutsceneEnd = val;
 				}
-				else if ( m_HandSide == CCutsceneHand::HANDEDNESS_BOTH )
+				else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_BOTH )
 				{
 					_handstate18.m_fAnimCutsceneEnd = val;
 					m_RightHand.m_fAnimCutsceneEnd = val;
@@ -897,17 +898,17 @@ void XMLConfigure::AnimationStart(const XmlLibrary::AttributeVector *attributes)
 
 			val *= 100.0f;
 
-			if ( m_HandSide == CCutsceneHand::HANDEDNESS_RIGHT )
+			if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_RIGHT )
 			{
 				_handstate18.m_fAnimStart = val;
 				m_RightHand.m_fAnimStart = val;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_LEFT )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_LEFT )
 			{
 				_handstate74.m_fAnimStart = val;
 				m_LeftHand.m_fAnimStart = val;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_BOTH )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_BOTH )
 			{
 				_handstate18.m_fAnimStart = val;
 				m_RightHand.m_fAnimStart = val;
@@ -932,17 +933,17 @@ void XMLConfigure::AnimationEnd(const XmlLibrary::AttributeVector *attributes)
 
 			val *= 100.0f;
 
-			if ( m_HandSide == CCutsceneHand::HANDEDNESS_RIGHT )
+			if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_RIGHT )
 			{
 				_handstate18.m_fAnimEnd = val;
 				m_RightHand.m_fAnimEnd = val;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_LEFT )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_LEFT )
 			{
 				_handstate74.m_fAnimEnd = val;
 				m_LeftHand.m_fAnimEnd = val;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_BOTH )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_BOTH )
 			{
 				_handstate18.m_fAnimEnd = val;
 				m_RightHand.m_fAnimEnd = val;
@@ -969,17 +970,17 @@ void XMLConfigure::AnimationType(const XmlLibrary::AttributeVector *attributes)
 			else if ( !stricmp((*it)->Value().c_str(), XML_ATTRIBUTE_ANIMATION_LOOP) )
 				bIsStatic = false;
 
-			if ( m_HandSide == CCutsceneHand::HANDEDNESS_RIGHT )
+			if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_RIGHT )
 			{
 				_handstate18.m_bIsAnimStatic = bIsStatic;
 				m_RightHand.m_bIsAnimStatic = bIsStatic;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_LEFT )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_LEFT )
 			{
 				_handstate74.m_bIsAnimStatic = bIsStatic;
 				m_LeftHand.m_bIsAnimStatic = bIsStatic;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_BOTH )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_BOTH )
 			{
 				_handstate18.m_bIsAnimStatic = bIsStatic;
 				m_RightHand.m_bIsAnimStatic = bIsStatic;
@@ -1002,17 +1003,17 @@ void XMLConfigure::AnimationTime(const XmlLibrary::AttributeVector *attributes)
 			float val;
 			sscanf((*it)->Value().c_str(), "%f", &val);
 
-			if ( m_HandSide == CCutsceneHand::HANDEDNESS_RIGHT )
+			if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_RIGHT )
 			{
 				_handstate18.m_fAnimTime = val;
 				m_RightHand.m_fAnimTime = val;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_LEFT )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_LEFT )
 			{
 				_handstate74.m_fAnimTime = val;
 				m_LeftHand.m_fAnimTime = val;
 			}
-			else if ( m_HandSide == CCutsceneHand::HANDEDNESS_BOTH )
+			else if ( m_HandSide == CCutsceneHandPS::HANDEDNESS_BOTH )
 			{
 				_handstate18.m_fAnimTime = val;
 				m_RightHand.m_fAnimTime = val;

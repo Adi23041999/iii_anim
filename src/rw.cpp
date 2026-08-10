@@ -3,6 +3,25 @@
 RwFreeList *&RpHAnimAnimationFreeList = *(RwFreeList**)0x9405B0;
 RpHAnimInterpolatorInfo *RpHAnimInterpolatorInfoBlock = (RpHAnimInterpolatorInfo*)0x661608;
 RwInt32 &RpHAnimInterpolatorInfoBlockNumEntries = *(RwInt32*)0x661888;
+RpHAnimAtomicGlobalVars& RpHAnimAtomicGlobals_ = *(RpHAnimAtomicGlobalVars*)0x9405A8;
+
+RpHAnimAnimation*
+RpHAnimAnimationStreamRead(RwStream* stream)
+{
+	return plugin::CallAndReturn<RpHAnimAnimation*, 0x5B1C10, RwStream*>(stream);
+}
+
+RwBool
+RpHAnimHierarchyAddAnimTime(RpHAnimHierarchy* hierarchy, RwReal time)
+{
+	return plugin::CallAndReturn < RwBool, 0x5B1480, RpHAnimHierarchy*, RwReal>(hierarchy, time);
+}
+
+RwBool
+RpHAnimHierarchySubAnimTime(RpHAnimHierarchy* hierarchy, RwReal time)
+{
+	return plugin::CallAndReturn<RwBool, 0x5B12B0, RpHAnimHierarchy*, RwReal>(hierarchy, time);
+}
 
 RpHAnimInterpolatorInfo*
 RpHAnimGetInterpolatorInfo(RwInt32 typeID)
@@ -40,7 +59,7 @@ RpHAnimAnimationDestroy(RpHAnimAnimation *animation)
 }
 
 RwMatrix*
-RpHAnimHierarchyGetMatrixArray(RpHAnimHierarchy *hierarchy)
+RpHAnimHierarchyGetMatrixArrayPS(RpHAnimHierarchy* hierarchy)
 {
 	return hierarchy->pMatrixArray;
 }
@@ -74,15 +93,13 @@ RpHAnimHierarchySetCurrentAnimTime(RpHAnimHierarchy *hierarchy, RwReal time)
 }
 
 RwInt32
-RpHAnimIDGetIndex(RpHAnimHierarchy *hierarchy, RwInt32 ID)
+RpHAnimIDGetIndexPS(RpHAnimHierarchy* hierarchy, RwInt32 ID)
 {
-	for(RwInt32 i = 0; i < hierarchy->numNodes; i++)
-		if(hierarchy->pNodeInfo[i].nodeID == ID)
+	for (RwInt32 i = 0; i < hierarchy->numNodes; i++)
+		if (hierarchy->pNodeInfo[i].nodeID == ID)
 			return i;
 	return -1;
 }
-
-RpHAnimAtomicGlobalVars &RpHAnimAtomicGlobals_ = *(RpHAnimAtomicGlobalVars*)0x9405A8;
 
 RwInt32
 RpHAnimFrameGetID(RwFrame *frame)
@@ -98,36 +115,30 @@ RpHAnimFrameSetID(RwFrame *frame, RwInt32 id)
 }
 
 const RwMatrixWeights*
-RpSkinGetVertexBoneWeights(RpSkin *skin)
+RpSkinGetVertexBoneWeightsPS(RpSkin *skin)
 {
 	return skin->weights;
 }
 
 const RwMatrix*
-RpSkinGetSkinToBoneMatrices(RpSkin *skin)
+RpSkinGetSkinToBoneMatricesPS(RpSkin* skin)
 {
 	return skin->inverseMatrices;
 }
 
 RwUInt32
-RpSkinGetNumBones(RpSkin *skin)
+RpSkinGetNumBonesPS(RpSkin* skin)
 {
 	return skin->numBones;
 }
 
-//RwReal
-//RwV3dLength(const RwV3d *in)
-//{
-//	return sqrt(in->x*in->x + in->y*in->y + in->z*in->z);
-//}
-
 RwReal
-RwV3dNormalize(RwV3d *out, const RwV3d *in)
+RwV3dNormalizePS(RwV3d* out, const RwV3d* in)
 {
-	float len = in->x*in->x + in->y*in->y + in->z*in->z;
-	if(len == 0.0f)
+	float len = in->x * in->x + in->y * in->y + in->z * in->z;
+	if (len == 0.0f)
 		return len;
-	float r = 1/sqrt(len);
+	float r = 1 / sqrt(len);
 	RwV3dScale(out, in, r);
 	return len;
 }
@@ -137,13 +148,13 @@ QuatRotate(RtQuat *out, const RwV3d *axis, float angle)
 {
 	angle *= M_PI_2/180.0f;
 	out->real = cos(angle);
-	RwV3dNormalize(&out->imag, axis);
+	RwV3dNormalizePS(&out->imag, axis);
 	RwV3dScale(&out->imag, &out->imag, sin(angle));
 	return out;
 }
 
 RtQuat*
-RtQuatRotate(RtQuat *quat, const RwV3d *axis, RwReal angle, RwOpCombineType combineOp)
+RtQuatRotatePS(RtQuat *quat, const RwV3d *axis, RwReal angle, RwOpCombineType combineOp)
 {
 	RtQuat p, q;
 	if(quat && axis){

@@ -1,11 +1,7 @@
 #include "iii_anim.h"
+#include "NodeName.h"
+#include "CVisibilityPlugins.h"
 
-WRAPPER RwFrame *FrameForAllChildrenCountCallBack(RwFrame*, void*) { EAXJMP(0x405310); }
-
-int &ClumpOffset = *(int*)0x8F1B84;
-WRAPPER int CVisibilityPlugins__GetFrameHierarchyId(RwFrame*) { EAXJMP(0x528D80); }
-
-CAnimBlendClumpData *&gpAnimBlendClump = *(CAnimBlendClumpData**)0x621000;
 
 static RpAtomic*
 GetAnimHierarchyCallback(RpAtomic *atomic, void *data)
@@ -43,73 +39,83 @@ GetAnimHierarchyFromClump(RpClump *clump)
 }
 
 void
-RpAnimBlendClumpUpdateAnimations(RpClump *clump, float timeDelta, bool doRender)
+RpAnimBlendClumpUpdateAnimationsPS(RpClump *clump, float timeDelta)
 {
-	CAnimBlendClumpData *clumpData = *RWPLUGINOFFSET(CAnimBlendClumpData*, clump, ClumpOffset);
+	int i;
+	AnimBlendFrameUpdateDataPS updateData;
 	float totalLength = 0.0f;
 	float totalBlend = 0.0f;
-	gpAnimBlendClump = clumpData;
+	CAnimBlendLink *link, *next;
+	CAnimBlendClumpDataPS *clumpData = *RPANIMBLENDCLUMPDATA(clump);
+	gpAnimBlendClump = (CAnimBlendClumpData*)clumpData;
 
-	CAnimBlendNode *nodes[17];	// 17 correct?
-	int j = 0;
-	nodes[0] = 0;
-	void *next;
-	for(void *link = clumpData->nextAssoc; link; link = next){
-		CAnimBlendAssociation *a = (CAnimBlendAssociation*)((void**)link - 1);
-		// have to get next pointer before calling UpdateBlend()
-		next = *(void**)link;
-		if(!a->UpdateBlend(timeDelta))
-			continue;
-		CAnimManager::UncompressAnimation(a->hierarchy);
-		nodes[++j] = a->GetNode(0);
-		if(a->flags & CAnimBlendAssociation::Movement){
-			totalLength += a->hierarchy->totalLength / a->speed * a->blendAmount;
-			totalBlend += a->blendAmount;
-		}else
-			nodes[0] = (CAnimBlendNode*)1;
+	if(clumpData->link.next == nil)
+		return;
+
+	// Update blend and get node array
+	i = 0;
+	updateData.foobar = 0;
+	for(link = clumpData->link.next; link; link = next){
+		next = link->next;
+		CAnimBlendAssociationPS *assoc = CAnimBlendAssociationPS::FromLink(link);
+		if(assoc->UpdateBlend(timeDelta)){
+			CAnimManagerPS::UncompressAnimation(assoc->hierarchy);
+			updateData.nodes[i++] = assoc->GetNode(0);
+			if(assoc->flags & ASSOC_MOVEMENT){
+				totalLength += assoc->hierarchy->totalLength/assoc->speed * assoc->blendAmount;
+				totalBlend += assoc->blendAmount;
+			}else
+				updateData.foobar = 1;
+		}
 	}
-	nodes[++j] = NULL;
+	updateData.nodes[i] = nil;
 
-	if(IsClumpSkinned(clump)){
-		clumpData->ForAllFrames(FrameUpdateCallBackSkinned, nodes);
-	}else
-		clumpData->ForAllFrames(FrameUpdateCallBack, nodes);
+#ifdef PED_SKIN
+	if(IsClumpSkinned(clump))
+		clumpData->ForAllFrames(FrameUpdateCallBackSkinnedPS, &updateData);
+	else
+#endif
+		clumpData->ForAllFrames(FrameUpdateCallBackNonSkinnedPS, &updateData);
 
-	for(void *link = clumpData->nextAssoc; link; link = *(void**)link){
-		CAnimBlendAssociation *a = (CAnimBlendAssociation*)((void**)link - 1);
-		a->UpdateTime(timeDelta, totalLength == 0.0f ? 1.0f : totalBlend / totalLength);
+	for(link = clumpData->link.next; link; link = link->next){
+		CAnimBlendAssociationPS *assoc = CAnimBlendAssociationPS::FromLink(link);
+		float relSpeed = totalLength == 0.0f ? 1.0f : totalBlend/totalLength;
+		assoc->UpdateTime(timeDelta, relSpeed);
 	}
 	RwFrameUpdateObjects(RpClumpGetFrame(clump));
 }
 
-CAnimBlendAssociation*
-RpAnimBlendClumpGetFirstAssociation(RpClump *clump)
+CAnimBlendAssociationPS*
+RpAnimBlendClumpGetFirstAssociationPS(RpClump *clump)
 {
-	CAnimBlendClumpData *clumpData = *RWPLUGINOFFSET(CAnimBlendClumpData*, clump, ClumpOffset);
-	if(RpAnimBlendClumpIsInitialized(clump) && clumpData->nextAssoc)
-		return (CAnimBlendAssociation*)((void**)clumpData->nextAssoc - 1);
-	return NULL;
+	CAnimBlendClumpDataPS *clumpData = *RPANIMBLENDCLUMPDATA(clump);
+	if(!RpAnimBlendClumpIsInitializedPS(clump))
+		return nil;
+	if(clumpData->link.next)
+		return CAnimBlendAssociationPS::FromLink(clumpData->link.next);
+	return nil;
 }
 
-void
-AnimBlendClumpDestroy(RpClump *clump)
+void*
+AnimBlendClumpDestroyPS(void* object, RwInt32 offsetInObject, RwInt32 sizeInObject)
 {
-	CAnimBlendClumpData *clumpData = *RWPLUGINOFFSET(CAnimBlendClumpData*, clump, ClumpOffset);
-	if(clumpData){
-		RpAnimBlendClumpRemoveAllAssociations(clump);
+	CAnimBlendClumpDataPS* clumpData = *RPANIMBLENDCLUMPDATA(object);
+	if (clumpData) {
+		RpAnimBlendClumpRemoveAllAssociationsPS((RpClump*)object);
 		clumpData->dtor();
 		gtadelete(clumpData);
-		*RWPLUGINOFFSET(CAnimBlendClumpData*, clump, ClumpOffset) = NULL;
+		*RPANIMBLENDCLUMPDATA(object) = NULL;
 	}
+	return object;
 }
 
 void
-RpAnimBlendAllocateData(RpClump *clump)
+RpAnimBlendAllocateDataPS(RpClump *clump)
 {
-	CAnimBlendClumpData *clumpData = (CAnimBlendClumpData*)gta_nw(sizeof(CAnimBlendClumpData));
+	CAnimBlendClumpDataPS *clumpData = (CAnimBlendClumpDataPS*)gta_nw(sizeof(CAnimBlendClumpDataPS));
 	if(clumpData)
 		clumpData->ctor();
-	*RWPLUGINOFFSET(CAnimBlendClumpData*, clump, ClumpOffset) = clumpData;
+	*RPANIMBLENDCLUMPDATA(clump) = clumpData;
 }
 
 const char*
@@ -138,10 +144,10 @@ ConvertBoneTag2BoneName(int tag)
 	return names[tag];
 }
 
-int
+BoneTag
 ConvertPedNode2BoneTag(int node)
 {
-	static int tags[] = { BONE_Swaist,
+	static BoneTag tags[] = { BONE_Swaist,
 	                       BONE_Storso,		// this is what Xbox/Mobile use
 	                    //  BONE_Smid,		// this is what PS2/PC use
 	                      BONE_Shead,
@@ -153,316 +159,364 @@ ConvertPedNode2BoneTag(int node)
 				// actual fixed nodes for col hit model so we don't depend on PED_TORSO
 	                      BONE_Storso, BONE_Smid };
 	if(node > 14)
-		return -1;
+		return (BoneTag)(-1);
 	return tags[node];
 }
 
-static AnimBlendFrameData *foundFrame;
-
 void
-FrameFindCallbackSkinned(AnimBlendFrameData *frame, void *arg)
+FrameFindByNameCBskin(AnimBlendFrameData *frame, void *arg)
 {
-	const char *name = ConvertBoneTag2BoneName(frame->nodeID);
+	const char *name = ConvertBoneTag2BoneName(frame->m_nNodeId);
 	if(name && gtastrcmp(name, (char*)arg) == 0)
-		foundFrame = frame;
-}
-
-static void
-FrameFindCallback(AnimBlendFrameData *frame, void *arg)
-{
-	const char *name = GetFrameNodeName(frame->frame);
-	if(gtastrcmp(name, (char*)arg) == 0)
-		foundFrame = frame;
+		pFrameDataFound = frame;
 }
 
 AnimBlendFrameData*
-RpAnimBlendClumpFindFrame(RpClump *clump, const char *name)
+RpAnimBlendClumpFindFramePS(RpClump *clump, const char *name)
 {
-	foundFrame = NULL;
-	CAnimBlendClumpData *clumpData = *RWPLUGINOFFSET(CAnimBlendClumpData*, clump, ClumpOffset);
+	pFrameDataFound = nil;
+#ifdef PED_SKIN
 	if(IsClumpSkinned(clump))
-		clumpData->ForAllFrames(FrameFindCallbackSkinned, (void*)name);
+		(*RPANIMBLENDCLUMPDATA(clump))->ForAllFrames(FrameFindByNameCBskin, (void*)name);
 	else
-		clumpData->ForAllFrames(FrameFindCallback, (void*)name);
-	return foundFrame;
+#endif
+		(*RPANIMBLENDCLUMPDATA(clump))->ForAllFrames(FrameFindByNameCBnonskin, (void*)name);
+	return pFrameDataFound;
 }
 
 static void
 FillFrameArrayCallback(AnimBlendFrameData *frame, void *arg)
 {
 	AnimBlendFrameData **frames = (AnimBlendFrameData**)arg;
-	frames[CVisibilityPlugins__GetFrameHierarchyId(frame->frame)] = frame;
+	frames[CVisibilityPlugins::GetFrameHierarchyId(frame->m_pFrame)] = frame;
 }
 
 void
-RpAnimBlendClumpFillFrameArray(RpClump *clump, AnimBlendFrameData **frames)
+RpAnimBlendClumpFillFrameArrayPS(RpClump *clump, AnimBlendFrameData **frames)
 {
-	CAnimBlendClumpData *clumpData = *RWPLUGINOFFSET(CAnimBlendClumpData*, clump, ClumpOffset);
+	CAnimBlendClumpDataPS *clumpData = *RWPLUGINOFFSET(CAnimBlendClumpDataPS*, clump, ClumpOffset);
 	if(IsClumpSkinned(clump)){
 		RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(clump);
 		for(int i = 1; i < 12; i++)
-			frames[i] = &clumpData->frames[RpHAnimIDGetIndex(hier, ConvertPedNode2BoneTag(i))];
+			frames[i] = &clumpData->frames[RpHAnimIDGetIndexPS(hier, ConvertPedNode2BoneTag(i))];
 	}else
 		clumpData->ForAllFrames(FillFrameArrayCallback, frames);
 }
 
 static RwFrame*
-FrameForAllChildrenFillFrameArrayCallBack(RwFrame *frame, void *arg)
+FrameForAllChildrenFillFrameArrayCallBack(RwFrame *frame, void *data)
 {
-	AnimBlendFrameData **frames = (AnimBlendFrameData**)arg;
-	(*frames)->frame = frame;
-	++*frames;
-	RwFrameForAllChildren(frame, FrameForAllChildrenFillFrameArrayCallBack, arg);
+	AnimBlendFrameData **frames = (AnimBlendFrameData**)data;
+	(*frames)->m_pFrame = frame;
+	(*frames)++;
+	RwFrameForAllChildren(frame, FrameForAllChildrenFillFrameArrayCallBack, frames);
 	return frame;
 }
 
 static void
 FrameInitCallBack(AnimBlendFrameData *frameData, void*)
 {
-	frameData->flag = 0;
-	RwV3d *pos = &frameData->frame->modelling.pos;
-	frameData->pos.x = pos->x;
-	frameData->pos.y = pos->y;
-	frameData->pos.z = pos->z;
-	frameData->nodeID = -1;
+	frameData->m_nFlags = 0;
+	frameData->m_vecResetPos = *RwMatrixGetPos(RwFrameGetMatrix(frameData->m_pFrame));
+	frameData->m_nNodeId = -1;
 }
 
 void
 SkinGetBonePositionsToTable(RpClump *clump, RwV3d *boneTable)
 {
-	const RwMatrix *mats;
+	int i, parent;
+	RpAtomic *atomic;
+	RpSkin *skin;
+	RpHAnimHierarchy *hier;
+	int numBones;
 	RwMatrix m, invmat;
 	int stack[32];
-	if(boneTable == NULL)
+	int sp;
+
+	if(boneTable == nil)
 		return;
 
-//	RpAtomic *atomic = GetFirstAtomic(clump);		// mobile
-	RpAtomic *atomic = IsClumpSkinned(clump);		// xbox
-	assert(atomic->geometry->object.type = rpGEOMETRY);
-	RpSkin *skin = RpSkinGeometryGetSkin(atomic->geometry);
-	RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(clump);
-	boneTable[0].x = boneTable[0].y = boneTable[0].z = 0.0f;
-	RwUInt32 numBones = RpSkinGetNumBones(skin);
-	RwV3d *out = boneTable+1;
-	int j = 0;
-	int sp = 0;
-	for(uint i = 1; i < numBones; i++){
-		mats = RpSkinGetSkinToBoneMatrices(skin);
-		RwMatrixCopy(&m, &mats[i]);
+//	atomic = GetFirstAtomic(clump);		// mobile, also VC
+	atomic = IsClumpSkinned(clump);		// xbox, seems safer
+	assert(atomic);
+	skin = RpSkinGeometryGetSkin(RpAtomicGetGeometry(atomic));
+	assert(skin);
+	hier = GetAnimHierarchyFromSkinClump(clump);
+	assert(hier);
+	boneTable[0].x = 0.0f;
+	boneTable[0].y = 0.0f;
+	boneTable[0].z = 0.0f;
+	numBones = RpSkinGetNumBonesPS(skin);
+	parent = 0;
+	sp = 0;
+#ifdef FIX_BUGS
+	stack[0] = 0;	// i think this is ok
+#endif
+	for(i = 1; i < numBones; i++){
+		RwMatrixCopy(&m, &RpSkinGetSkinToBoneMatricesPS(skin)[i]);
 		RwMatrixInvert(&invmat, &m);
-		RwV3dTransformPoints(out++, &invmat.pos, 1, &mats[j]);
-		if(hier->pNodeInfo[i].flags & rpHANIMPUSHPARENTMATRIX)
-			stack[++sp] = j;
-		if(hier->pNodeInfo[i].flags & rpHANIMPOPPARENTMATRIX)
-			j = stack[sp--];
+		const RwMatrix *x = RpSkinGetSkinToBoneMatricesPS(skin);
+		RwV3dTransformPoints(&boneTable[i], &invmat.pos, 1, &x[parent]);
+		if(HIERNODEINFO(hier)[i].flags & rpHANIMPUSHPARENTMATRIX)
+			stack[++sp] = parent;
+		if(HIERNODEINFO(hier)[i].flags & rpHANIMPOPPARENTMATRIX)
+			parent = stack[sp--];
 		else
-			j = i;
+			parent = i;
+
+		//assert(parent >= 0 && parent < numBones);
 	}
 }
 
 void
 ZeroFlag(AnimBlendFrameData *frame, void*)
 {
-	frame->flag = 0;
+	frame->m_nFlags = 0;
 }
 
 void
 RpAnimBlendClumpInitSkinned(RpClump *clump)
 {
+	int i;
 	RwV3d boneTab[64];
-	RpAnimBlendAllocateData(clump);
-	CAnimBlendClumpData *clumpData = *RWPLUGINOFFSET(CAnimBlendClumpData*, clump, ClumpOffset);
-	RpAtomic *atomic = IsClumpSkinned(clump);
-	assert(atomic->geometry->object.type = rpGEOMETRY);
-	RpSkin *skin = RpSkinGeometryGetSkin(atomic->geometry);
-	RwUInt32 numBones = RpSkinGetNumBones(skin);
+	CAnimBlendClumpDataPS *clumpData;
+	RpAtomic *atomic;
+	RpSkin *skin;
+	RpHAnimHierarchy *hier;
+	int numBones;
+
+	RpAnimBlendAllocateDataPS(clump);
+	clumpData = *RPANIMBLENDCLUMPDATA(clump);
+	atomic = IsClumpSkinned(clump);
+	assert(atomic);
+	skin = RpSkinGeometryGetSkin(RpAtomicGetGeometry(atomic));
+	assert(skin);
+	numBones = RpSkinGetNumBonesPS(skin);
 	clumpData->SetNumberOfBones(numBones);
-	RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(clump);
+	hier = GetAnimHierarchyFromSkinClump(clump);
+	assert(hier);
 	memset(boneTab, 0, sizeof(boneTab));
 	SkinGetBonePositionsToTable(clump, boneTab);
 
 	AnimBlendFrameData *frames = clumpData->frames;
-	for(uint i = 0; i < numBones; i++){
-		frames[i].nodeID = hier->pNodeInfo[i].nodeID;
-		frames[i].pos = boneTab[i];
-		frames[i].hanimframe = (RpHAnimStdKeyFrame*)rpHANIMHIERARCHYGETINTERPFRAME(hier, i);
+	for(i = 0; i < numBones; i++){
+		frames[i].m_nNodeId = HIERNODEID(hier, i);
+		frames[i].m_vecResetPos = boneTab[i];
+		frames[i].m_pAnimFrame = (RpHAnimStdInterpFrame*)rpHANIMHIERARCHYGETINTERPFRAME(hier, i);
 	}
-	clumpData->ForAllFrames(ZeroFlag, NULL);
-	clumpData->frames[0].flag |= 8;
+	clumpData->ForAllFrames(ZeroFlag, nil);
+	clumpData->frames[0].m_nFlags |= VELOCITY_EXTRACTION;
 }
 
 void
-RpAnimBlendClumpInit(RpClump *clump)
+RpAnimBlendClumpInitPS(RpClump *clump)
 {
 	if(IsClumpSkinned(clump)){
 		RpAnimBlendClumpInitSkinned(clump);
 		return;
 	}
-	RpAnimBlendAllocateData(clump);
-	CAnimBlendClumpData *clumpData = *RWPLUGINOFFSET(CAnimBlendClumpData*, clump, ClumpOffset);
-	RwFrame *frame = RpClumpGetFrame(clump);
 	int numFrames = 0;
-	RwFrameForAllChildren(frame, FrameForAllChildrenCountCallBack, &numFrames);
-	clumpData->SetNumberOfBones(numFrames);
-	AnimBlendFrameData *frames = clumpData->frames;
-	RwFrameForAllChildren(frame, FrameForAllChildrenFillFrameArrayCallBack, &frames);
-	clumpData->ForAllFrames(FrameInitCallBack, NULL);
-	clumpData->frames[0].flag |= 8;
+	CAnimBlendClumpDataPS* clumpData;
+	RwFrame* root;
+	AnimBlendFrameData* frames;
+
+	RpAnimBlendAllocateDataPS(clump);
+	clumpData = *RPANIMBLENDCLUMPDATA(clump);
+	root = RpClumpGetFrame(clump);
+	RwFrameForAllChildren(root, FrameForAllChildrenCountCBnonskin, &numFrames);
+	clumpData->SetNumberOfFrames(numFrames);
+	frames = clumpData->frames;
+	RwFrameForAllChildren(root, FrameForAllChildrenFillFrameArrayCallBack, &frames);
+	clumpData->ForAllFrames(FrameInitCallBack, nil);
+	clumpData->frames[0].m_nFlags |= VELOCITY_EXTRACTION;
 }
 
 bool
-RpAnimBlendClumpIsInitialized(RpClump *clump)
+RpAnimBlendClumpIsInitializedPS(RpClump *clump)
 {
-	CAnimBlendClumpData *clumpData = *RWPLUGINOFFSET(CAnimBlendClumpData*, clump, ClumpOffset);
+	CAnimBlendClumpDataPS *clumpData = *RPANIMBLENDCLUMPDATA(clump);
 	return clumpData && clumpData->numFrames != 0;
 }
 
 void
-RpAnimBlendClumpSetBlendDeltas(RpClump *clump, uint mask, float delta)
+RpAnimBlendClumpSetBlendDeltasPS(RpClump *clump, uint mask, float delta)
 {
-	CAnimBlendClumpData *clumpData = *RWPLUGINOFFSET(CAnimBlendClumpData*, clump, ClumpOffset);
-	for(void *link = clumpData->nextAssoc; link; link = *(void**)link){
-		CAnimBlendAssociation *a = (CAnimBlendAssociation*)((void**)link - 1);
-		if(mask == 0 || (a->flags & mask))
-			a->blendDelta = delta;
+	CAnimBlendClumpDataPS *clumpData = *RPANIMBLENDCLUMPDATA(clump);
+	for(CAnimBlendLink *link = clumpData->link.next; link; link = link->next){
+		CAnimBlendAssociationPS *assoc = CAnimBlendAssociationPS::FromLink(link);
+		if(mask == 0 || (assoc->flags & mask))
+			assoc->blendDelta = delta;
 	}
 }
 
 void
-RpAnimBlendClumpRemoveAllAssociations(RpClump *clump)
+RpAnimBlendClumpRemoveAllAssociationsPS(RpClump *clump)
 {
-	RpAnimBlendClumpRemoveAssociations(clump, 0);
+	RpAnimBlendClumpRemoveAssociationsPS(clump, 0);
 }
 
 void
-RpAnimBlendClumpRemoveAssociations(RpClump *clump, uint mask)
+RpAnimBlendClumpRemoveAssociationsPS(RpClump *clump, uint mask)
 {
-	CAnimBlendClumpData *clumpData = *RWPLUGINOFFSET(CAnimBlendClumpData*, clump, ClumpOffset);
-	void *next;
-	for(void *link = clumpData->nextAssoc; link; link = next){
-		next = *(void**)link;
-		CAnimBlendAssociation *a = (CAnimBlendAssociation*)((void**)link - 1);
-		if(mask == 0 || (a->flags & mask))
-			if(a)
-				(*(void(__thiscall**)(CAnimBlendAssociation*, int))a->vtable)(a, 1);
+	CAnimBlendClumpDataPS *clumpData = *RPANIMBLENDCLUMPDATA(clump);
+	CAnimBlendLink *next;
+	for(CAnimBlendLink *link = clumpData->link.next; link; link = next){
+		next = link->next;
+		CAnimBlendAssociationPS *assoc = CAnimBlendAssociationPS::FromLink(link);
+		if(mask == 0 || (assoc->flags & mask))
+			if(assoc)
+				(*(void(__thiscall**)(CAnimBlendAssociationPS*, int))assoc->vtable)(assoc, 1);
+				//delete assoc;
 	}
 }
 
-CAnimBlendAssociation*
-RpAnimBlendClumpGetAssociation(RpClump *clump, uint id)
+CAnimBlendAssociationPS*
+RpAnimBlendClumpGetAssociationPS(RpClump *clump, uint id)
 {
-	CAnimBlendClumpData *clumpData = *RWPLUGINOFFSET(CAnimBlendClumpData*, clump, ClumpOffset);
-	for(void *link = clumpData->nextAssoc; link; link = *(void**)link){
-		CAnimBlendAssociation *a = (CAnimBlendAssociation*)((void**)link - 1);
-		if(a->animId == id)
-			return a;
+	CAnimBlendClumpDataPS* clumpData = *RPANIMBLENDCLUMPDATA(clump);
+
+	if (clumpData == nil) return nil;
+
+	for (CAnimBlendLink* link = clumpData->link.next; link; link = link->next) {
+		CAnimBlendAssociationPS* assoc = CAnimBlendAssociationPS::FromLink(link);
+		if (assoc->animId == id)
+			return assoc;
 	}
-	return NULL;
+	return nil;
 }
 
-CAnimBlendAssociation*
-RpAnimBlendClumpGetMainAssociation(RpClump *clump, CAnimBlendAssociation **outAssoc, float *outFloat)
+CAnimBlendAssociationPS*
+RpAnimBlendClumpGetMainAssociationPS(RpClump *clump, CAnimBlendAssociationPS **assocRet, float *blendRet)
 {
-	CAnimBlendClumpData *clumpData = *RWPLUGINOFFSET(CAnimBlendClumpData*, clump, ClumpOffset);
-	CAnimBlendAssociation *retval = NULL, *assoc2 = NULL;
-	float acc1 = 0.0f, acc2 = 0.0f;
-	for(void *link = clumpData->nextAssoc; link; link = *(void**)link){
-		CAnimBlendAssociation *a = (CAnimBlendAssociation*)((void**)link - 1);
-		if(a->flags & CAnimBlendAssociation::Partial)
+	CAnimBlendClumpDataPS *clumpData = *RPANIMBLENDCLUMPDATA(clump);
+
+	if(clumpData == nil) return nil;
+
+	CAnimBlendAssociationPS *mainAssoc = nil;
+	CAnimBlendAssociationPS *secondAssoc = nil;
+	float mainBlend = 0.0f;
+	float secondBlend = 0.0f;
+	for(CAnimBlendLink *link = clumpData->link.next; link; link = link->next){
+		CAnimBlendAssociationPS *assoc = CAnimBlendAssociationPS::FromLink(link);
+
+		if(assoc->IsPartial())
 			continue;
-		if(a->blendAmount <= acc2){
-			if(a->blendAmount > acc1){
-				acc1 = a->blendAmount;
-				assoc2 = a;
-			}
-		}else{
-			acc1 = acc2;
-			acc2 = a->blendAmount;
-			assoc2 = retval;
-			retval = a;
+
+		if(assoc->blendAmount > mainBlend){
+			secondBlend = mainBlend;
+			mainBlend = assoc->blendAmount;
+
+			secondAssoc = mainAssoc;
+			mainAssoc = assoc;
+		}else if(assoc->blendAmount > secondBlend){
+			secondBlend = assoc->blendAmount;
+			secondAssoc = assoc;
 		}
 	}
-	if(outAssoc)
-		*outAssoc = assoc2;
-	if(outFloat)
-		*outFloat = acc1;
-	return retval;
+	if(assocRet) *assocRet = secondAssoc;
+	if(blendRet) *blendRet = secondBlend;
+	return mainAssoc;
 }
 
-CAnimBlendAssociation*
-RpAnimBlendClumpGetMainPartialAssociation(RpClump *clump)
+CAnimBlendAssociationPS*
+RpAnimBlendClumpGetMainPartialAssociationPS(RpClump *clump)
 {
-	CAnimBlendClumpData *clumpData = *RWPLUGINOFFSET(CAnimBlendClumpData*, clump, ClumpOffset);
-	CAnimBlendAssociation *retval = NULL;
-	float maxBlend = 0.0f;
-	for(void *link = clumpData->nextAssoc; link; link = *(void**)link){
-		CAnimBlendAssociation *a = (CAnimBlendAssociation*)((void**)link - 1);
-		if((a->flags & CAnimBlendAssociation::Partial) == 0)
+	CAnimBlendClumpDataPS *clumpData = *RPANIMBLENDCLUMPDATA(clump);
+
+	if(clumpData == nil) return nil;
+
+	CAnimBlendAssociationPS *mainAssoc = nil;
+	float mainBlend = 0.0f;
+	for(CAnimBlendLink *link = clumpData->link.next; link; link = link->next){
+		CAnimBlendAssociationPS *assoc = CAnimBlendAssociationPS::FromLink(link);
+
+		if(!assoc->IsPartial())
 			continue;
-		if(a->blendAmount > maxBlend){
-			maxBlend = a->blendAmount;
-			retval = a;
+
+		if(assoc->blendAmount > mainBlend){
+			mainBlend = assoc->blendAmount;
+			mainAssoc = assoc;
 		}
 	}
-	return retval;
+	return mainAssoc;
 }
 
-CAnimBlendAssociation*
-RpAnimBlendClumpGetMainAssociation_N(RpClump *clump, int n)
+CAnimBlendAssociationPS*
+RpAnimBlendClumpGetMainAssociation_NPS(RpClump *clump, int n)
 {
-	CAnimBlendClumpData *clumpData = *RWPLUGINOFFSET(CAnimBlendClumpData*, clump, ClumpOffset);
-	int i = 0;
-	for(void *link = clumpData->nextAssoc; link; link = *(void**)link){
-		CAnimBlendAssociation *a = (CAnimBlendAssociation*)((void**)link - 1);
-		if(i == n && (a->flags & CAnimBlendAssociation::Partial) == 0)
-			return a;
+	int i;
+	CAnimBlendClumpDataPS *clumpData = *RPANIMBLENDCLUMPDATA(clump);
+
+	if(clumpData == nil) return nil;
+
+	i = 0;
+	for(CAnimBlendLink *link = clumpData->link.next; link; link = link->next){
+		CAnimBlendAssociationPS *assoc = CAnimBlendAssociationPS::FromLink(link);
+
+		if(assoc->IsPartial())
+			continue;
+
+		if(i == n)
+			return assoc;
 		i++;
 	}
-	return NULL;
+	return nil;
 }
 
-CAnimBlendAssociation*
-RpAnimBlendClumpGetMainPartialAssociation_N(RpClump *clump, int n)
+CAnimBlendAssociationPS*
+RpAnimBlendClumpGetMainPartialAssociation_NPS(RpClump *clump, int n)
 {
-	CAnimBlendClumpData *clumpData = *RWPLUGINOFFSET(CAnimBlendClumpData*, clump, ClumpOffset);
-	int i = 0;
-	for(void *link = clumpData->nextAssoc; link; link = *(void**)link){
-		CAnimBlendAssociation *a = (CAnimBlendAssociation*)((void**)link - 1);
-		if(i == n && (a->flags & CAnimBlendAssociation::Partial))
-			return a;
+	int i;
+	CAnimBlendClumpDataPS *clumpData = *RPANIMBLENDCLUMPDATA(clump);
+
+	if(clumpData == nil) return nil;
+
+	i = 0;
+	for(CAnimBlendLink *link = clumpData->link.next; link; link = link->next){
+		CAnimBlendAssociationPS *assoc = CAnimBlendAssociationPS::FromLink(link);
+
+		if(!assoc->IsPartial())
+			continue;
+
+		if(i == n)
+			return assoc;
 		i++;
 	}
-	return NULL;
+	return nil;
 }
 
-CAnimBlendAssociation*
-RpAnimBlendClumpGetFirstAssociation(RpClump *clump, uint mask)
+CAnimBlendAssociationPS*
+RpAnimBlendClumpGetFirstAssociationPS(RpClump *clump, uint mask)
 {
-	CAnimBlendClumpData *clumpData = *RWPLUGINOFFSET(CAnimBlendClumpData*, clump, ClumpOffset);
-	for(void *link = clumpData->nextAssoc; link; link = *(void**)link){
-		CAnimBlendAssociation *a = (CAnimBlendAssociation*)((void**)link - 1);
-		if(a->flags & mask)
-			return a;
+	CAnimBlendClumpDataPS *clumpData = *RPANIMBLENDCLUMPDATA(clump);
+
+	if(clumpData == nil) return nil;
+
+	for(CAnimBlendLink *link = clumpData->link.next; link; link = link->next){
+		CAnimBlendAssociationPS *assoc = CAnimBlendAssociationPS::FromLink(link);
+		if(assoc->flags & mask)
+			return assoc;
 	}
-	return NULL;
+	return nil;
 }
 
-CAnimBlendAssociation*
-RpAnimBlendGetNextAssociation(CAnimBlendAssociation *assoc)
+CAnimBlendAssociationPS*
+RpAnimBlendGetNextAssociationPS(CAnimBlendAssociationPS *assoc)
 {
-	if(assoc->next)
-		return (CAnimBlendAssociation*)((void**)assoc->next - 1);
-	return NULL;
+	if(assoc->link.next)
+		return CAnimBlendAssociationPS::FromLink(assoc->link.next);
+	return nil;
 }
 
-CAnimBlendAssociation*
-RpAnimBlendGetNextAssociation(CAnimBlendAssociation *assoc, uint mask)
+CAnimBlendAssociationPS*
+RpAnimBlendGetNextAssociationPS(CAnimBlendAssociationPS *assoc, uint mask)
 {
-	for(void *link = assoc->next; link; link = *(void**)link){
-		CAnimBlendAssociation *a = (CAnimBlendAssociation*)((void**)link - 1);
-		if(a->flags & mask)
-			return a;
+	CAnimBlendLink *link;
+	for(link = assoc->link.next; link; link = link->next){
+		assoc = CAnimBlendAssociationPS::FromLink(link);
+		if(assoc->flags & mask)
+			return assoc;
 	}
-	return NULL;
+	return nil;
 }
 

@@ -1,135 +1,128 @@
 #include "iii_anim.h"
+#include <array>
+#include "CVisibilityPlugins.h"
+#include "CPools.h"
+#include "CGame.h"
+#include "CParticle.h"
+#include "CTempColModels.h"
 
-WRAPPER void CEntity::SetModelIndex(int id) { EAXJMP(0x473E70); }
-WRAPPER void CEntity::Render(void) { EAXJMP(0x474BD0); }
-WRAPPER void CEntity::PreRender(void) { EAXJMP(0x474350); }
-WRAPPER bool CEntity::GetIsOnScreen(void) { EAXJMP(0x474CC0); }
-WRAPPER void CObject::Render(void) { EAXJMP(0x4BB1E0); }
+typedef void(__thiscall* ProcessControl_t)(CPlayerPed* pPed);
+static ProcessControl_t CPlayerPed__ProcessControl = nullptr;
 
-WRAPPER CPed *FindPlayerPed() { EAXJMP(0x4A1150); }
+template<typename AT>
+HMODULE GetModuleHandleFromAddress(AT address)
+{
+	HMODULE result = nullptr;
+	GetModuleHandleEx(GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, LPCTSTR(address), &result);
+	return result;
+}
 
 WRAPPER RwObject *LookForBatCB(RwObject *object, void *data) { EAXJMP(0x518BF0); }
 
-WRAPPER int CPools__GetPedRef(CPed *ped) { EAXJMP(0x4A1A80); }
+#define FIREHEADFIXES
 
-WRAPPER void CPed::SetPedStats(int x) { EAXJMP(0x4C5330); }
-WRAPPER CPed *CPed::ctor_orig(uint type) { EAXJMP(0x4C41C0); }
-WRAPPER void CPed::SpawnFlyingComponent(int nodeId, bool unk) { EAXJMP(0x4EB060); }
-WRAPPER bool CPed::UseGroundColModel(void) { EAXJMP(0x4CE730); }
+class CWeaponAtomicData {
+public:
+	CWeaponAtomicData() :
+		m_pAtomic(nullptr),
+		m_bCanRender(true),
+		m_vecRenderOffset(CVector(0.0f, 0.0f, 0.0f)), lhand(false)
+	{}
+	RpAtomic* m_pAtomic;
+	bool m_bCanRender;
+	CVector m_vecRenderOffset;
+	bool lhand;
+};
+std::unordered_map<int32, CWeaponAtomicData> weaponAtomics;
 
-// This causes models to be hit from too far a distance
-//#define FIREHEADFIXES
-
-
-RpAtomic *weaponAtomics[MAXPEDS];
-
-extern "C" __declspec(dllexport) RpAtomic *IIIAnimGetPedWeaponAtomic(CPed *ped)
+CVector& ToCVector(RwV3d& vec)
 {
-	int pedid = CPools__GetPedRef(ped) >> 8;
-	return weaponAtomics[pedid];
+	return *(CVector*)&vec;
 }
+
+extern "C" __declspec(dllexport) RpAtomic *IIIAnimGetPedWeaponAtomic(CPedPS *ped)
+{
+	int pedid = CPools::GetPedRef(ped);
+	return weaponAtomics[pedid].m_pAtomic;
+}
+extern "C" __declspec(dllexport) void IIIAnimSetWeaponCanRender(CPedPS* ped, bool canRender)
+{
+	int pedid = CPools::GetPedRef(ped);
+	weaponAtomics[pedid].m_bCanRender = canRender;
+}
+extern "C" __declspec(dllexport) void IIIRemoveSpecificWeaponModel(CPedPS* ped, int id)
+{
+	ped->RemoveSpecificWeaponModel(id);
+}
+extern "C" __declspec(dllexport) void IIISwitchWeaponModelNode(CPedPS* ped, bool lhand)
+{
+	int pedid = CPools::GetPedRef(ped);
+	weaponAtomics[pedid].lhand = lhand;
+}
+
+// TODO: should be deprecated
+//extern "C" __declspec(dllexport) void LC01AnimSetWeaponCanRender(CPedPS* ped, bool canRender)
+//{
+//	IIIAnimSetWeaponCanRender(ped, canRender);
+//}
+//extern "C" __declspec(dllexport) void LC01RemoveSpecificWeaponModel(CPedPS* ped, int id)
+//{
+//	IIIRemoveSpecificWeaponModel(ped, id);
+//}
+//extern "C" __declspec(dllexport) void LC01SwitchWeaponModelNode(CPedPS* ped, bool lhand)
+//{
+//	IIISwitchWeaponModelNode(ped, lhand);
+//}
 
 
 int frameptr;
 int otherptr;
 int thisptr;
 
+
 void
-CEntity::UpdateRpHAnim(void)
+CEntityPS::UpdateRpHAnim(void)
 {
-	RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(this->clump);
+	RpHAnimHierarchy* hier = GetAnimHierarchyFromSkinClump(GetClump());
 	RpHAnimHierarchyUpdateMatrices(hier);
 }
 
 
-CPed*
-CPed::ctor(uint type)
-{
-	this->ctor_orig(type);
-	int pedid = CPools__GetPedRef(this) >> 8;
-	assert(pedid < MAXPEDS);
-	weaponAtomics[pedid] = NULL;
-	return this;
-}
-
-void
-CPed::SetModelIndex(int id)
-{
-	this->CEntity::SetModelIndex(id);
-	RpAnimBlendClumpInit(this->clump);
-	RpAnimBlendClumpFillFrameArray(this->clump, this->frames);
-	CPedModelInfo *pedinfo = (CPedModelInfo*)CModelInfo::ms_modelInfoPtrs[this->nModelIndex];
-	this->SetPedStats(pedinfo->pedStats);
-	this->headingRate = this->pedStats[8];
-	this->animGroup = pedinfo->animGroup;
-	CAnimManager::AddAnimation(this->clump, this->animGroup, 3);
-	CAnimBlendClumpData *clumpData = *RWPLUGINOFFSET(CAnimBlendClumpData*, clump, ClumpOffset);
-	clumpData->pedPosition = &this->vecAnimMoveDelta;
-	if(pedinfo->hitColModel == NULL)
-		pedinfo->CreateHitColModelSkinned(this->clump);
-	if(!IsClumpSkinned(clump))
-		AttachRimPipeToRwObject((RwObject*)clump);
-}
-
 RpMaterial*
-SetAlphaCB(RpMaterial *material, void *data)
+SetLimbAlphaCB(RpMaterial *material, void *data)
 {
 	material->color.alpha = *(int*)data;
 	return material;
 }
 
-void
-CPed::renderLimb(int node)
+void CPedPS::RenderEx()
 {
-	RpAtomic *atomic;
-	CPedModelInfo *pedinfo = (CPedModelInfo*)CModelInfo::ms_modelInfoPtrs[this->nModelIndex];
-	switch(node){
-	case PED_HEAD:
-		atomic = pedinfo->head;
-		break;
-	case PED_HANDL:
-		atomic = pedinfo->lhand;
-		break;
-	case PED_HANDR:
-		atomic = pedinfo->rhand;
-		break;
-	default:
-		return;
-	}
-	if(atomic == NULL)
-		return;
-	RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(this->clump);
-	int idx = RpHAnimIDGetIndex(hier, this->frames[node]->nodeID);
-	RwMatrix *mat = &RpHAnimHierarchyGetMatrixArray(hier)[idx];
-	RwFrame *frame = RpAtomicGetFrame(atomic);
-	frame->modelling = *mat;
-	RwFrameUpdateObjects(frame);
-	int alpha = CVisibilityPlugins__GetClumpAlpha(clump);
-	RpGeometryForAllMaterials(RpAtomicGetGeometry(atomic), SetAlphaCB, &alpha);
-	atomic->renderCallBack(atomic);
-}
-
-void __fastcall
-cped__render__hook(CPed *ped)
-{
-	ped->CEntity::Render();
-
-	if(IsClumpSkinned(ped->clump)){
-		ped->renderLimb(PED_HEAD);
-		ped->renderLimb(PED_HANDL);
-		ped->renderLimb(PED_HANDR);
-		int pedid = CPools__GetPedRef(ped) >> 8;
-		assert(pedid < MAXPEDS);
-		RpAtomic *atomic = weaponAtomics[pedid];
-		if(atomic){
-			RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(ped->clump);
+	if (IsClumpSkinned(GetClump())) {
+		renderLimb(PED_HEAD);
+		renderLimb(PED_HANDL);
+		renderLimb(PED_HANDR);
+		int pedid = CPools::GetPedRef(this);
+		auto& atomicData = weaponAtomics[pedid];
+		RpAtomic* atomic = atomicData.m_pAtomic;
+		if (atomic && atomicData.m_bCanRender) {
+			RpHAnimHierarchy* hier = GetAnimHierarchyFromSkinClump(GetClump());
 			assert(hier);
-			int idx = RpHAnimIDGetIndex(hier, ped->frames[PED_HANDR]->nodeID);
-			RwMatrix *mat = &RpHAnimHierarchyGetMatrixArray(hier)[idx];
-			assert(mat);
-			RwFrame *frame = RpAtomicGetFrame(atomic);
+			bool lhand = atomicData.lhand;
+			int idx = RpHAnimIDGetIndexPS(hier, m_apFrames[lhand ? PED_HANDL : PED_HANDR]->m_nNodeId);
+			RwFrame* frame = RpAtomicGetFrame(atomic);
 			assert(frame);
-			memcpy(RwFrameGetMatrix(frame), mat, 64);
+			auto& mat = frame->modelling;
+			mat = RpHAnimHierarchyGetMatrixArrayPS(hier)[idx];
+
+			auto offset = atomicData.m_vecRenderOffset;
+			if (offset.x > 0.0f && offset.y > 0.0f && offset.z > 0.0f) {
+				offset = ToCVector(mat.right) * offset.x
+					+ ToCVector(mat.up) * offset.y
+					+ ToCVector(mat.at) * offset.z;
+
+				ToCVector(mat.pos) += offset;
+			}
+
 			RwFrameUpdateObjects(frame);
 			atomic->renderCallBack(atomic);
 		}
@@ -137,85 +130,151 @@ cped__render__hook(CPed *ped)
 }
 
 void
-CPed::AddWeaponModel(int id)
+CPedPS::renderLimb(int node)
 {
-	if(id == -1)
+	RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(GetClump());
+	int idx = RpHAnimIDGetIndexPS(hier, m_apFrames[node]->m_nNodeId);
+	RwMatrix *mat = &RpHAnimHierarchyGetMatrixArrayPS(hier)[idx];
+	CPedModelInfoPS *mi = (CPedModelInfoPS *)CModelInfo::GetModelInfo(GetModelIndex());
+	RpAtomic *atomic;
+	switch(node){
+	case PED_HEAD:
+		atomic = mi->getHead();
+		break;
+	case PED_HANDL:
+		atomic = mi->getLeftHand();
+		break;
+	case PED_HANDR:
+		atomic = mi->getRightHand();
+		break;
+	default:
 		return;
-	CPedModelInfo *pedInfo = (CPedModelInfo*)CModelInfo::ms_modelInfoPtrs[id];
-	RpAtomic *atomic = ((RpAtomic* (__thiscall*)(void*)) pedInfo->vtable[3])(pedInfo);
-	if(IsClumpSkinned(this->clump)){
-		int pedid = CPools__GetPedRef(this) >> 8;
-		assert(pedid < MAXPEDS);
-		weaponAtomics[pedid] = atomic;
-		if(id == 183)	// finger
-			AttachRimPipeToRwObject((RwObject*)atomic);
-	}else{
-		RwFrameDestroy(RpAtomicGetFrame(atomic));
-		RpAtomicSetFrame(atomic, this->frames[PED_HANDR]->frame);
-		RpClumpAddAtomic(this->clump, atomic);
 	}
-	this->weaponModelId = id;
+	if(atomic == nil)
+		return;
+
+	RwFrame *frame = RpAtomicGetFrame(atomic);
+	*RwFrameGetMatrix(frame) = *mat;
+	RwFrameUpdateObjects(frame);
+	int alpha = CVisibilityPlugins::GetClumpAlpha(GetClump());
+	RpGeometryForAllMaterials(RpAtomicGetGeometry(atomic), SetLimbAlphaCB, &alpha);
+	RpAtomicRender(atomic);
 }
 
 void
-CPed::RemoveWeaponModel(int id)
+CPedPS::AddWeaponModel(int id)
 {
-	this->weaponModelId = -1;
-	if(IsClumpSkinned(this->clump)){
-		int pedid = CPools__GetPedRef(this) >> 8;
-		assert(pedid < MAXPEDS);
-		RpAtomic *atomic = weaponAtomics[pedid];
-		if(atomic){
-			RwFrame *frame = RpAtomicGetFrame(atomic);
-			RpAtomicDestroy(atomic);
-			RwFrameDestroy(frame);
-			assert(pedid < MAXPEDS);
-			weaponAtomics[pedid] = NULL;
+	if (id != -1) {
+		int pedid = CPools::GetPedRef(this);
+
+		CClumpModelInfoPS* clumpInfo = (CClumpModelInfoPS*)CModelInfo::GetModelInfo(id);
+		RpAtomic* atomic = nullptr;
+		if (clumpInfo->clump)
+			atomic = ((RpAtomic * (__thiscall*)(void*)) (*(void***)clumpInfo)[3])(clumpInfo);
+			//atomic = ((RpAtomic * (__thiscall*)(void*)) clumpInfo->vtable[3])(clumpInfo);
+		
+#ifdef PED_SKIN
+		if (IsClumpSkinned(GetClump())) {
+			
+			if (weaponAtomics[pedid].m_pAtomic)
+				RemoveWeaponModel(-1);
+			weaponAtomics[pedid].m_pAtomic = atomic;
+			weaponAtomics[pedid].m_vecRenderOffset = { 0.0f, 0.0f, 0.0f };
+			auto& it = weaponModelOffsets.find(id);
+			if (it != weaponModelOffsets.end()) {
+				auto& it2 = it->second.find(m_nModelIndex);
+				if (it2 != it->second.end()) {
+					weaponAtomics[pedid].m_vecRenderOffset = it2->second;
+				}
+			}
+			if(id == MODEL_FINGERS)	// finger
+				AttachRimPipeToRwObject((RwObject*)atomic);
 		}
-	}else{
-		RwFrameForAllObjects(this->frames[PED_HANDR]->frame, (RwObjectCallBack)0x4CF950, NULL);	// RemoveAllModelCB
+		else
+#endif
+		{
+			RwFrameDestroy(RpAtomicGetFrame(atomic));
+			RpAtomicSetFrame(atomic, m_apFrames[PED_HANDR]->m_pFrame);
+			RpClumpAddAtomic(GetClump(), atomic);
+		}
+		m_nWepModelID = id;
+	}
+}
+
+void
+CPedPS::RemoveWeaponModel(int id)
+{
+	// modelId is not used!! This function just removes the current weapon.
+#ifdef PED_SKIN
+	if (IsClumpSkinned(GetClump())) {
+		int pedid = CPools::GetPedRef(this);
+		
+		RpAtomic *atomic = weaponAtomics[pedid].m_pAtomic;
+		if (atomic) {
+			RwFrame* frm = RpAtomicGetFrame(atomic);
+			RpAtomicDestroy(atomic);
+			RwFrameDestroy(frm);
+			weaponAtomics[pedid].m_pAtomic = nil;
+		}
+	}
+	else
+#endif
+		RwFrameForAllObjects(m_apFrames[PED_HANDR]->m_pFrame, (RwObjectCallBack)0x4CF950, nil);
+	m_nWepModelID = -1;
+}
+
+void
+CPedPS::RemoveSpecificWeaponModel(int id)
+{
+	if (m_nWepModelID == id) {
+#ifdef PED_SKIN
+		if (IsClumpSkinned(GetClump())) {
+			int pedid = CPools::GetPedRef(this);
+			
+			RpAtomic* atomic = weaponAtomics[pedid].m_pAtomic;
+			if (atomic) {
+				RwFrame* frm = RpAtomicGetFrame(atomic);
+				RpAtomicDestroy(atomic);
+				RwFrameDestroy(frm);
+				weaponAtomics[pedid].m_pAtomic = nil;
+			}
+		}
+		else
+#endif
+			RwFrameForAllObjects(this->m_apFrames[PED_HANDR]->m_pFrame, (RwObjectCallBack)0x4CF950, NULL);	// RemoveAllModelCB
+		m_nWepModelID = -1;
 	}
 }
 
 bool
-CPed::IsPedHeadAbovePos(float dist)
+CPedPS::IsPedHeadAbovePos(float dist)
 {
-	RwMatrix mat;
-	RwV3d vec = { 0.0f, 0.0f, 0.0f };
-	if(IsClumpSkinned(this->clump)){
-		RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(this->clump);
-		RwInt32 idx = RpHAnimIDGetIndex(hier, this->frames[PED_HEAD]->nodeID);
-		RwV3dTransformPoints(&vec, &vec, 1, &RpHAnimHierarchyGetMatrixArray(hier)[idx]);
-	}else{
-		CPedIK::GetWorldMatrix(this->frames[PED_HEAD]->frame, &mat);
-		vec = mat.pos;
-	}
-	return dist + this->matrix.matrix.pos.z < vec.z;
+	return dist + GetPosition().z < GetNodePosition(PED_HEAD).z;
 }
 
 char
-CPed::DoesLOSBulletHitPed(CColPoint *colpoint)
+CPedPS::DoesLOSBulletHitPed(CColPoint *colpoint)
 {
-	RwMatrix mat;
-	RwV3d pos = { 0.0f, 0.0f, 0.0f };
-	if(IsClumpSkinned(this->clump)){
-		RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(this->clump);
-		RwInt32 idx = RpHAnimIDGetIndex(hier, this->frames[PED_HEAD]->nodeID);
-		RwV3dTransformPoints(&pos, &pos, 1, &RpHAnimHierarchyGetMatrixArray(hier)[idx]);
-	}else{
-		CPedIK::GetWorldMatrix(this->frames[PED_HEAD]->frame, &mat);
-		pos = mat.pos;
-	}
-	if(this->dwAction == 36 || pos.z > colpoint->point.z)
-		return 1;
-	return pos.z + 0.2f <= colpoint->point.z ? 0 : 2;
-}
+#ifdef FIX_BUGS
+	return 1;
+#else
+	uint8 retVal = 2;
 
-class PedEx : public CPed
-{
-public:
-	void SizeHead();
-};
+	float headZ = GetNodePosition(PED_HEAD).z;
+
+	if (m_nPedState == PED_FALL)
+		retVal = 1;
+
+	float colZ = colPoint.point.z;
+	if (colZ < headZ)
+		retVal = 1;
+
+	if (headZ + 0.2f <= colZ)
+		retVal = 0;
+
+	return retVal;
+#endif
+}
 
 void __declspec(naked)
 cped_prerender_hook1(void)
@@ -229,10 +288,10 @@ cped_prerender_hook1(void)
 		test	eax, eax
 		je	x
 		mov	ecx, [esp+0xC]
-		call	CEntity::UpdateRpHAnim
+		call	CEntityPS::UpdateRpHAnim
 
 		mov	ecx, [esp+0xC]
-		call    PedEx::SizeHead
+		call    CPedPS::SizeHead
 	x:
 
 		mov	eax, [esp+0xC]
@@ -245,14 +304,14 @@ void
 PreRender2(void)
 {
 	frameptr += 0x88;
-	CPed *ped = *(CPed**)(frameptr-0x7C);
+	CPedPS *ped = *(CPedPS**)(frameptr-0x7C);
 	RwV3d *vec = (RwV3d*)(frameptr-0x64);
-	if(IsClumpSkinned(ped->clump)){
-		RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(ped->clump);
-		RwInt32 idx = RpHAnimIDGetIndex(hier, ped->frames[ped->byteBodyPartBleeding]->nodeID);
-		RwV3dTransformPoints(vec, vec, 1, &RpHAnimHierarchyGetMatrixArray(hier)[idx]);
+	if(IsClumpSkinned(ped->GetClump())){
+		RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(ped->GetClump());
+		RwInt32 idx = RpHAnimIDGetIndexPS(hier, ped->m_apFrames[ped->m_nBodyPartBleeding]->m_nNodeId);
+		RwV3dTransformPoints(vec, vec, 1, &RpHAnimHierarchyGetMatrixArrayPS(hier)[idx]);
 	}else{
-		for(RwFrame *f = ped->frames[ped->byteBodyPartBleeding]->frame; f; f = (RwFrame *)f->object.parent )
+		for(RwFrame *f = ped->m_apFrames[ped->m_nBodyPartBleeding]->m_pFrame; f; f = (RwFrame *)f->object.parent )
 			RwV3dTransformPoints(vec, vec, 1, &f->modelling);
 	}
 }
@@ -275,31 +334,31 @@ void
 CalculateNewVelocity(void)
 {
 	frameptr += 0x40;
-	CPed *ped = (CPed*)thisptr;
-	CPedIK::LimbOrientation *orient = (CPedIK::LimbOrientation*)(frameptr-0x10);
+	CPedPS *ped = (CPedPS*)thisptr;
+	LimbOrientation *orient = (LimbOrientation*)(frameptr-0x10);
 
-	if(IsClumpSkinned(ped->clump)){
+	if(IsClumpSkinned(ped->GetClump())){
 		/*
 		orient->theta = RAD2DEG(orient->phi);
 		RwV3d axis = { -1.0f, 0.0f, 0.0f };
-		RtQuatRotate(&ped->frames[PED_Supperlegl]->hanimframe->q, &axis, orient->theta, rwCOMBINEPRECONCAT);
-		RtQuatRotate(&ped->frames[PED_Supperlegr]->hanimframe->q, &axis, orient->theta, rwCOMBINEPRECONCAT);
+		RtQuatRotatePS(&ped->m_apFrames[PED_Supperlegl]->hanimframe->q, &axis, orient->theta, rwCOMBINEPRECONCAT);
+		RtQuatRotatePS(&ped->m_apFrames[PED_Supperlegr]->hanimframe->q, &axis, orient->theta, rwCOMBINEPRECONCAT);
 		ped->bfFlagsI |= 0x20;
 		*/
 
-		orient->theta = RAD2DEG(orient->phi);
+		orient->m_fPitch = RADTODEG(orient->m_fYaw);
 		RwV3d axis1 = { 1.0f, 0.0f, 0.0f };
 		RwV3d axis2 = { 0.0f, 0.0f, 1.0f };
-		RtQuatRotate(&ped->frames[PED_UPPERLEGL]->hanimframe->q, &axis2, RAD2DEG(0.1f), rwCOMBINEPOSTCONCAT);
-		RtQuatRotate(&ped->frames[PED_UPPERLEGL]->hanimframe->q, &axis1, orient->theta, rwCOMBINEPOSTCONCAT);
-		RtQuatRotate(&ped->frames[PED_UPPERLEGR]->hanimframe->q, &axis2, RAD2DEG(0.1f), rwCOMBINEPOSTCONCAT);
-		RtQuatRotate(&ped->frames[PED_UPPERLEGR]->hanimframe->q, &axis1, orient->theta, rwCOMBINEPOSTCONCAT);
-		ped->bfFlagsI |= 0x20;
+		RtQuatRotatePS(&ped->m_apFrames[PED_UPPERLEGL]->m_pAnimFrame->q, &axis2, RADTODEG(0.1f), rwCOMBINEPOSTCONCAT);
+		RtQuatRotatePS(&ped->m_apFrames[PED_UPPERLEGL]->m_pAnimFrame->q, &axis1, orient->m_fPitch, rwCOMBINEPOSTCONCAT);
+		RtQuatRotatePS(&ped->m_apFrames[PED_UPPERLEGR]->m_pAnimFrame->q, &axis2, RADTODEG(0.1f), rwCOMBINEPOSTCONCAT);
+		RtQuatRotatePS(&ped->m_apFrames[PED_UPPERLEGR]->m_pAnimFrame->q, &axis1, orient->m_fPitch, rwCOMBINEPOSTCONCAT);
+		ped->bDontAcceptIKLookAts = true;
 
 	}else{
-		orient->theta = 0.0f;
-		ped->pedIK.RotateTorso(ped->frames[PED_UPPERLEGL], orient, 0);
-		ped->pedIK.RotateTorso(ped->frames[PED_UPPERLEGR], orient, 0);
+		orient->m_fPitch = 0.0f;
+		ped->m_PedIK.RotateTorso(ped->m_apFrames[PED_UPPERLEGL], *orient, 0);
+		ped->m_PedIK.RotateTorso(ped->m_apFrames[PED_UPPERLEGR], *orient, 0);
 	}
 }
 
@@ -324,15 +383,15 @@ CalculateNewVelocity_hook(void)
 void
 PlayFootSteps1(void)
 {
-	CPed *ped = (CPed*)thisptr;
+	CPedPS *ped = (CPedPS*)thisptr;
 	RwV3d *vec = (RwV3d*)(frameptr+0x18);
 	vec->x = vec->y = vec->z = 0.0f;
-	if(IsClumpSkinned(ped->clump)){
-		RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(ped->clump);
-		RwInt32 idx = RpHAnimIDGetIndex(hier, ped->frames[PED_FOOTL]->nodeID);
-		RwV3dTransformPoints(vec, vec, 1, &RpHAnimHierarchyGetMatrixArray(hier)[idx]);
+	if(IsClumpSkinned(ped->GetClump())){
+		RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(ped->GetClump());
+		RwInt32 idx = RpHAnimIDGetIndexPS(hier, ped->m_apFrames[PED_FOOTL]->m_nNodeId);
+		RwV3dTransformPoints(vec, vec, 1, &RpHAnimHierarchyGetMatrixArrayPS(hier)[idx]);
 	}else{
-		for(RwFrame *f = ped->frames[PED_FOOTL]->frame; f; f = (RwFrame *)f->object.parent )
+		for(RwFrame *f = ped->m_apFrames[PED_FOOTL]->m_pFrame; f; f = (RwFrame *)f->object.parent )
 			RwV3dTransformPoints(vec, vec, 1, &f->modelling);
 	}
 }
@@ -340,15 +399,15 @@ PlayFootSteps1(void)
 void
 PlayFootSteps2(void)
 {
-	CPed *ped = (CPed*)thisptr;
+	CPedPS *ped = (CPedPS*)thisptr;
 	RwV3d *vec = (RwV3d*)(frameptr+0x3C);
 	vec->x = vec->y = vec->z = 0.0f;
-	if(IsClumpSkinned(ped->clump)){
-		RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(ped->clump);
-		RwInt32 idx = RpHAnimIDGetIndex(hier, ped->frames[PED_FOOTR]->nodeID);
-		RwV3dTransformPoints(vec, vec, 1, &RpHAnimHierarchyGetMatrixArray(hier)[idx]);
+	if(IsClumpSkinned(ped->GetClump())){
+		RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(ped->GetClump());
+		RwInt32 idx = RpHAnimIDGetIndexPS(hier, ped->m_apFrames[PED_FOOTR]->m_nNodeId);
+		RwV3dTransformPoints(vec, vec, 1, &RpHAnimHierarchyGetMatrixArrayPS(hier)[idx]);
 	}else{
-		for(RwFrame *f = ped->frames[PED_FOOTR]->frame; f; f = (RwFrame *)f->object.parent )
+		for(RwFrame *f = ped->m_apFrames[PED_FOOTR]->m_pFrame; f; f = (RwFrame *)f->object.parent )
 			RwV3dTransformPoints(vec, vec, 1, &f->modelling);
 	}
 }
@@ -393,17 +452,17 @@ void
 Attack1(void)
 {
 	frameptr += 0x80;
-	CPed *ped = (CPed*)thisptr;
+	CPedPS *ped = (CPedPS*)thisptr;
 	RwV3d *vec = (RwV3d*)(frameptr-0x48);
 	int weapon = *(int*)(frameptr-0x7C);
 	RwV3d *wvec = (RwV3d*)(weapon+0x28);
 	*vec = *wvec;
-	if(IsClumpSkinned(ped->clump)){
-		RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(ped->clump);
-		RwInt32 idx = RpHAnimIDGetIndex(hier, ped->frames[PED_HANDR]->nodeID);
-		RwV3dTransformPoints(vec, vec, 1, &RpHAnimHierarchyGetMatrixArray(hier)[idx]);
+	if(IsClumpSkinned(ped->GetClump())){
+		RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(ped->GetClump());
+		RwInt32 idx = RpHAnimIDGetIndexPS(hier, ped->m_apFrames[PED_HANDR]->m_nNodeId);
+		RwV3dTransformPoints(vec, vec, 1, &RpHAnimHierarchyGetMatrixArrayPS(hier)[idx]);
 	}else{
-		for(RwFrame *f = ped->frames[PED_HANDR]->frame; f; f = (RwFrame *)f->object.parent )
+		for(RwFrame *f = ped->m_apFrames[PED_HANDR]->m_pFrame; f; f = (RwFrame *)f->object.parent )
 			RwV3dTransformPoints(vec, vec, 1, &f->modelling);
 	}
 }
@@ -413,16 +472,16 @@ void
 Attack2(void)
 {
 	frameptr += 0x80;
-	CPed *ped = (CPed*)thisptr;
-	CAnimBlendAssociation *blendAssoc = (CAnimBlendAssociation*)otherptr;
+	CPedPS *ped = (CPedPS*)thisptr;
+	CAnimBlendAssociationPS *blendAssoc = (CAnimBlendAssociationPS*)otherptr;
 	RwV3d *vec = (RwV3d*)(frameptr-0x54);
 	int n = blendAssoc->animId == 46 ? PED_FOOTR : PED_HANDR;
-	if(IsClumpSkinned(ped->clump)){
-		RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(ped->clump);
-		RwInt32 idx = RpHAnimIDGetIndex(hier, ped->frames[n]->nodeID);
-		RwV3dTransformPoints(vec, vec, 1, &RpHAnimHierarchyGetMatrixArray(hier)[idx]);
+	if(IsClumpSkinned(ped->GetClump())){
+		RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(ped->GetClump());
+		RwInt32 idx = RpHAnimIDGetIndexPS(hier, ped->m_apFrames[n]->m_nNodeId);
+		RwV3dTransformPoints(vec, vec, 1, &RpHAnimHierarchyGetMatrixArrayPS(hier)[idx]);
 	}else{
-		for(RwFrame *f = ped->frames[n]->frame; f; f = (RwFrame *)f->object.parent )
+		for(RwFrame *f = ped->m_apFrames[n]->m_pFrame; f; f = (RwFrame *)f->object.parent )
 			RwV3dTransformPoints(vec, vec, 1, &f->modelling);
 	}
 }
@@ -468,15 +527,15 @@ void
 FireInstantHit(void)
 {
 	frameptr += 0x4C0;
-	CPed *ped = *(CPed**)(frameptr+0x4);
+	CPedPS *ped = *(CPedPS**)(frameptr+0x4);
 	RwV3d *vec = (RwV3d*)(frameptr-0x43C);
 
-	if(IsClumpSkinned(ped->clump)){
-		RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(ped->clump);
-		RwInt32 idx = RpHAnimIDGetIndex(hier, ped->frames[PED_HANDR]->nodeID);
-		RwV3dTransformPoints(vec, vec, 1, &RpHAnimHierarchyGetMatrixArray(hier)[idx]);
+	if(IsClumpSkinned(ped->GetClump())){
+		RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(ped->GetClump());
+		RwInt32 idx = RpHAnimIDGetIndexPS(hier, ped->m_apFrames[PED_HANDR]->m_nNodeId);
+		RwV3dTransformPoints(vec, vec, 1, &RpHAnimHierarchyGetMatrixArrayPS(hier)[idx]);
 	}else{
-		for(RwFrame *f = ped->frames[PED_HANDR]->frame; f; f = (RwFrame *)f->object.parent )
+		for(RwFrame *f = ped->m_apFrames[PED_HANDR]->m_pFrame; f; f = (RwFrame *)f->object.parent )
 			RwV3dTransformPoints(vec, vec, 1, &f->modelling);
 	}
 }
@@ -502,14 +561,14 @@ void
 FinishLaunchCB1(void)
 {
 	frameptr += 0x88;
-	CPed *ped = (CPed*)otherptr;
+	CPedPS *ped = (CPedPS*)otherptr;
 	RwV3d *vec = (RwV3d*)(frameptr-0x40);
-	if(IsClumpSkinned(ped->clump)){
-		RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(ped->clump);
-		RwInt32 idx = RpHAnimIDGetIndex(hier, ped->frames[PED_FOOTL]->nodeID);
-		RwV3dTransformPoints(vec, vec, 1, &RpHAnimHierarchyGetMatrixArray(hier)[idx]);
+	if(IsClumpSkinned(ped->GetClump())){
+		RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(ped->GetClump());
+		RwInt32 idx = RpHAnimIDGetIndexPS(hier, ped->m_apFrames[PED_FOOTL]->m_nNodeId);
+		RwV3dTransformPoints(vec, vec, 1, &RpHAnimHierarchyGetMatrixArrayPS(hier)[idx]);
 	}else{
-		for(RwFrame *f = ped->frames[PED_FOOTL]->frame; f; f = (RwFrame *)f->object.parent )
+		for(RwFrame *f = ped->m_apFrames[PED_FOOTL]->m_pFrame; f; f = (RwFrame *)f->object.parent )
 			RwV3dTransformPoints(vec, vec, 1, &f->modelling);
 	}
 }
@@ -518,14 +577,14 @@ void
 FinishLaunchCB2(void)
 {
 	frameptr += 0x88;
-	CPed *ped = (CPed*)otherptr;
+	CPedPS *ped = (CPedPS*)otherptr;
 	RwV3d *vec = (RwV3d*)(frameptr-0x40);
-	if(IsClumpSkinned(ped->clump)){
-		RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(ped->clump);
-		RwInt32 idx = RpHAnimIDGetIndex(hier, ped->frames[PED_FOOTR]->nodeID);
-		RwV3dTransformPoints(vec, vec, 1, &RpHAnimHierarchyGetMatrixArray(hier)[idx]);
+	if(IsClumpSkinned(ped->GetClump())){
+		RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(ped->GetClump());
+		RwInt32 idx = RpHAnimIDGetIndexPS(hier, ped->m_apFrames[PED_FOOTR]->m_nNodeId);
+		RwV3dTransformPoints(vec, vec, 1, &RpHAnimHierarchyGetMatrixArrayPS(hier)[idx]);
 	}else{
-		for(RwFrame *f = ped->frames[PED_FOOTR]->frame; f; f = (RwFrame *)f->object.parent )
+		for(RwFrame *f = ped->m_apFrames[PED_FOOTR]->m_pFrame; f; f = (RwFrame *)f->object.parent )
 			RwV3dTransformPoints(vec, vec, 1, &f->modelling);
 	}
 }
@@ -570,32 +629,30 @@ void
 Fight(void)
 {
 	frameptr += 0x88;
-	CPed *ped = (CPed*)otherptr;
+	CPedPS *ped = (CPedPS*)otherptr;
 	RwV3d *vec = (RwV3d*)(frameptr-0x1C);
-	int n = -1;
-	switch(ped->dwLastHitState){
-	case 1: case 7: case 11:
+	int n = PED_HEAD;
+	switch (ped->m_nCurFightMove) { // LC01 mod // TODO: revert for vanilla?
+	case 1: case 6: case 10: case 11:
 		n = PED_HANDR;
 		break;
-	case 6:
+	case 4: case 7:
 		n = PED_HANDL;
 		break;
-	case 8: case 9: case 10: case 12:
+	case 8: case 9: case 12:
 		n = PED_FOOTR;
 		break;
 	case 5:
 		n = PED_HEAD;
 		break;
-	case 4:
-		n = PED_LOWERLEGR;
-		break;
 	}
-	if(IsClumpSkinned(ped->clump)){
-		RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(ped->clump);
-		RwInt32 idx = RpHAnimIDGetIndex(hier, ped->frames[n]->nodeID);
-		RwV3dTransformPoints(vec, vec, 1, &RpHAnimHierarchyGetMatrixArray(hier)[idx]);
+	
+	if(IsClumpSkinned(ped->GetClump())){
+		RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(ped->GetClump());
+		RwInt32 idx = RpHAnimIDGetIndexPS(hier, ped->m_apFrames[n]->m_nNodeId);
+		RwV3dTransformPoints(vec, vec, 1, &RpHAnimHierarchyGetMatrixArrayPS(hier)[idx]);
 	}else{
-		for(RwFrame *f = ped->frames[n]->frame; f; f = (RwFrame *)f->object.parent )
+		for(RwFrame *f = ped->m_apFrames[n]->m_pFrame; f; f = (RwFrame *)f->object.parent )
 			RwV3dTransformPoints(vec, vec, 1, &f->modelling);
 	}
 }
@@ -622,14 +679,14 @@ void
 CopAI(void)
 {
 	frameptr += 0x90;
-	CPed *ped = (CPed*)thisptr;
+	CPedPS *ped = (CPedPS*)thisptr;
 	RwV3d *vec = (RwV3d*)(frameptr-0x60);
-	if(IsClumpSkinned(ped->clump)){
-		RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(ped->clump);
-		RwInt32 idx = RpHAnimIDGetIndex(hier, ped->frames[PED_HANDR]->nodeID);
-		RwV3dTransformPoints(vec, vec, 1, &RpHAnimHierarchyGetMatrixArray(hier)[idx]);
+	if(IsClumpSkinned(ped->GetClump())){
+		RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(ped->GetClump());
+		RwInt32 idx = RpHAnimIDGetIndexPS(hier, ped->m_apFrames[PED_HANDR]->m_nNodeId);
+		RwV3dTransformPoints(vec, vec, 1, &RpHAnimHierarchyGetMatrixArrayPS(hier)[idx]);
 	}else{
-		for(RwFrame *f = ped->frames[PED_HANDR]->frame; f; f = (RwFrame *)f->object.parent)
+		for(RwFrame *f = ped->m_apFrames[PED_HANDR]->m_pFrame; f; f = (RwFrame *)f->object.parent)
 			RwV3dTransformPoints(vec, vec, 1, &f->modelling);
 	}
 }
@@ -652,36 +709,34 @@ CopAI_hook(void)
 	}
 }
 
-WRAPPER int CParticle__AddParticle(int type, CVector *v1, CVector *v2, CEntity *e, float a5, int a6, int a7, int a8, int a9) { EAXJMP(0x50D140); }
-
 void
 StartFightDefend(void)
 {
-	CPed *ped = (CPed*)otherptr;
+	CPedPS *ped = (CPedPS*)otherptr;
 	RwMatrix mat;
 	CVector v1, v2;
 	v2.x = v2.y = 0.0f;
 	v2.z = 0.1f;
 
-	if(IsClumpSkinned(ped->clump)){
+	if(IsClumpSkinned(ped->GetClump())){
 		RwV3d pos;
 		pos.x = pos.y = pos.z = 0.0f;
-		RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(ped->clump);
-		RwInt32 idx = RpHAnimIDGetIndex(hier, ped->frames[PED_HEAD]->nodeID);
-		RwV3dTransformPoints(&pos, &pos, 1, &RpHAnimHierarchyGetMatrixArray(hier)[idx]);
+		RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(ped->GetClump());
+		RwInt32 idx = RpHAnimIDGetIndexPS(hier, ped->m_apFrames[PED_HEAD]->m_nNodeId);
+		RwV3dTransformPoints(&pos, &pos, 1, &RpHAnimHierarchyGetMatrixArrayPS(hier)[idx]);
 		for(int i = 0; i < 4; i++){
-			v1.x = pos.x - 0.2f * ped->matrix.matrix.up.x;
-			v1.y = pos.y - 0.2f * ped->matrix.matrix.up.y;
-			v1.z = pos.z - 0.2f * ped->matrix.matrix.up.z;
-			CParticle__AddParticle(4, &v1, &v2, 0, 0.0f, 0, 0, 0, 0);
+			v1.x = pos.x - 0.2f * ped->m_matrix.GetUp().x;
+			v1.y = pos.y - 0.2f * ped->m_matrix.GetUp().y;
+			v1.z = pos.z - 0.2f * ped->m_matrix.GetUp().z;
+			CParticle::AddParticle(PARTICLE_BLOOD, v1, v2, 0, 0.0f, 0, 0, 0, 0);
 		}
 	}else{
-		CPedIK::GetWorldMatrix(ped->frames[PED_HEAD]->frame, &mat);
+		CPedIKPS::GetWorldMatrix(ped->m_apFrames[PED_HEAD]->m_pFrame, &mat);
 		for(int i = 0; i < 4; i++){
-			v1.x = mat.pos.x - 0.2f * ped->matrix.matrix.up.x;
-			v1.y = mat.pos.y - 0.2f * ped->matrix.matrix.up.y;
-			v1.z = mat.pos.z - 0.2f * ped->matrix.matrix.up.z;
-			CParticle__AddParticle(4, &v1, &v2, 0, 0.0f, 0, 0, 0, 0);
+			v1.x = mat.pos.x - 0.2f * ped->m_matrix.GetUp().x;
+			v1.y = mat.pos.y - 0.2f * ped->m_matrix.GetUp().y;
+			v1.z = mat.pos.z - 0.2f * ped->m_matrix.GetUp().z;
+			CParticle::AddParticle(PARTICLE_BLOOD, v1, v2, 0, 0.0f, 0, 0, 0, 0);
 		}
 	}
 }
@@ -705,23 +760,37 @@ StartFightDefend_hook(void)
 
 
 
-CColModel &CTempColModels__ms_colModelPedGroundHit = *(CColModel*)0x880480;
-
 CColModel*
-CPed::GetColModel(void)
+CPedPS::GetColModel(void)
 {
-	if(IsClumpSkinned(clump))
-		return ((CPedModelInfo*)CModelInfo::ms_modelInfoPtrs[nModelIndex])->AnimatePedColModelSkinned(clump);
-	if(UseGroundColModel())
-		return &CTempColModels__ms_colModelPedGroundHit;
-	return ((CPedModelInfo*)CModelInfo::ms_modelInfoPtrs[nModelIndex])->hitColModel;
+	//if(IsClumpSkinned(GetClump()))
+	//	return ((CPedModelInfoPS*)CModelInfo::GetModelInfo(m_nModelIndex))->AnimatePedColModelSkinned(GetClump());
+	//if(UseGroundColModel())
+	//	return &CTempColModels::ms_colModelPedGroundHit;
+	//return ((CPedModelInfoPS*)CModelInfo::GetModelInfo(m_nModelIndex))->m_hitColModel;
+
+#ifdef PED_SKIN
+	if (IsClumpSkinned(GetClump()))
+		return ((CPedModelInfoPS*)CModelInfo::GetModelInfo(GetModelIndex()))->AnimatePedColModelSkinned(GetClump());
+	else
+#endif
+		if (UseGroundColModel())
+			return &CTempColModels::ms_colModelPedGroundHit;
+		else
+#ifdef ANIMATE_PED_COL_MODEL
+			return CPedModelInfoPS::AnimatePedColModel(
+				((CPedModelInfoPS*)CModelInfo::GetModelInfo(GetModelIndex()))->GetHitColModel()
+				, RpClumpGetFrame(GetClump()));
+#else
+			return ((CPedModelInfoPS*)CModelInfo::GetModelInfo(GetModelIndex()))->GetHitColModel();
+#endif
 }
 
 void __declspec(naked)
 ProcessLineOfSightSectorList_hook2(void)
 {
 	_asm{
-		call	CPed::GetColModel
+		call	CPedPS::GetColModel
 		mov	edx,eax
 		push	0x4B0D77
 		retn
@@ -732,50 +801,83 @@ bool bUseWorldCoordsForFightStrike;
 bool bUseWorldCoordsForFight;
 CColModel &CTempColModels__ms_colModelPed1 = *(CColModel*)0x726CB0;
 
+//#ifdef FIREHEADFIXES
+//CColModel*
+//GetFightColModel(CPedPS *ped, CPedPS* nearPed)
+//{
+//	if(IsClumpSkinned(ped->GetClump())){
+//		bUseWorldCoordsForFightStrike = true;
+//		return ((CPedModelInfoPS*)CModelInfo::GetModelInfo(ped->GetModelIndex()))->AnimatePedColModelSkinnedWorld(ped->GetClump());
+//	}
+//	bUseWorldCoordsForFightStrike = false;
+//	if(nearPed->OnGround() || !nearPed->IsPedHeadAbovePos(-0.3f))
+//		return &CTempColModels::ms_colModelPedGroundHit;
+//	return ((CPedModelInfoPS*)CModelInfo::GetModelInfo(ped->GetModelIndex()))->GetHitColModel();
+//}
+//#else
+CColModel*
+GetFightColModel(CPedPS* ped)
+{
+	//if (IsClumpSkinned(ped->m_pRwClump))
+	//	return ((CPedModelInfoPS*)CModelInfo::GetModelInfo(ped->m_nModelIndex))->AnimatePedColModelSkinned(ped->m_pRwClump);
+	//if (ped->m_ePedState == PEDSTATE_FALL || ped->m_ePedState == PEDSTATE_DIE || ped->m_ePedState == PEDSTATE_DEAD || !ped->IsPedHeadAbovePos(-0.3f))
+	//	return &CTempColModels::ms_colModelPedGroundHit;
+	//return ((CPedModelInfoPS*)CModelInfo::GetModelInfo(ped->m_nModelIndex))->m_hitColModel;
+
+#ifdef PED_SKIN
+	// Have to animate a skinned clump because the initial col model is useless
+	if (IsClumpSkinned(ped->GetClump()))
+	{
 #ifdef FIREHEADFIXES
-CColModel*
-GetFightColModel(CPed *ped)
-{
-	if(IsClumpSkinned(ped->clump)){
-		bUseWorldCoordsForFightStrike = true;
-		return ((CPedModelInfo*)CModelInfo::ms_modelInfoPtrs[ped->nModelIndex])->AnimatePedColModelSkinnedWorld(ped->clump);
-	}
-	bUseWorldCoordsForFightStrike = false;
-	if(ped->dwAction == 36 || ped->dwAction == 48 || ped->dwAction == 49 || !ped->IsPedHeadAbovePos(-0.3f))
-		return &CTempColModels__ms_colModelPedGroundHit;
-	return ((CPedModelInfo*)CModelInfo::ms_modelInfoPtrs[ped->nModelIndex])->hitColModel;
-}
+		bUseWorldCoordsForFight = true;
+		return ((CPedModelInfoPS*)CModelInfo::GetModelInfo(ped->m_nModelIndex))->AnimatePedColModelSkinnedWorld(ped->m_pRwClump);
 #else
-CColModel*
-GetFightColModel(CPed *ped)
-{
-	if(IsClumpSkinned(ped->clump))
-		return ((CPedModelInfo*)CModelInfo::ms_modelInfoPtrs[ped->nModelIndex])->AnimatePedColModelSkinned(ped->clump);
-	if(ped->dwAction == 36 || ped->dwAction == 48 || ped->dwAction == 49 || !ped->IsPedHeadAbovePos(-0.3f))
-		return &CTempColModels__ms_colModelPedGroundHit;
-	return ((CPedModelInfo*)CModelInfo::ms_modelInfoPtrs[ped->nModelIndex])->hitColModel;
-}
+		return ((CPedModelInfoPS*)CModelInfo::GetModelInfo(ped->GetModelIndex()))->AnimatePedColModelSkinned(ped->GetClump());
+#endif // FIREHEADFIXES
+	}
+	else
+#endif // PED_SKIN
+	{
+		bUseWorldCoordsForFightStrike = false;
+		if (ped->OnGround() || !ped->IsPedHeadAbovePos(-0.3f)) {
+			return &CTempColModels::ms_colModelPedGroundHit;
+		}
+		else {
+#ifdef ANIMATE_PED_COL_MODEL
+			return CPedModelInfoPS::AnimatePedColModel(((CPedModelInfoPS*)CModelInfo::GetModelInfo(ped->GetModelIndex()))->GetHitColModel(),
+				RpClumpGetFrame(ped->GetClump()));
+#else
+			return ((CPedModelInfoPS*)CModelInfo::GetModelInfo(ped->GetModelIndex()))->GetHitColModel();
 #endif
+		}
+	}
+}
+//#endif
 
 CColModel*
-GetFightColModel2(CPed *ped)
+GetFightColModel2(CPedPS *ped)
 {
-	if(IsClumpSkinned(ped->clump)){
-		if(ped->dwAction == 36 || ped->dwAction == 48 && (ped->bfFlagsD & 0x10)){
+	if(IsClumpSkinned(ped->m_pRwClump)){
+		if(ped->m_ePedState == PEDSTATE_FALL || ped->m_ePedState == PEDSTATE_DIE && (ped->bIsPedDieAnimPlaying)){
 			bUseWorldCoordsForFight = true;
-			return ((CPedModelInfo*)CModelInfo::ms_modelInfoPtrs[ped->nModelIndex])->AnimatePedColModelSkinnedWorld(ped->clump);
-		}else if(ped->dwAction == 48 || ped->dwAction == 49){
+			return ((CPedModelInfoPS*)CModelInfo::GetModelInfo(ped->m_nModelIndex))->AnimatePedColModelSkinnedWorld(ped->m_pRwClump);
+		}else if(ped->m_ePedState == PEDSTATE_DIE || ped->m_ePedState == PEDSTATE_DEAD){
 			bUseWorldCoordsForFight = false;
-			return &CTempColModels__ms_colModelPedGroundHit;
+			return &CTempColModels::ms_colModelPedGroundHit;
 		}else{
 			bUseWorldCoordsForFight = false;
 			return &CTempColModels__ms_colModelPed1;
 		}
 	}
 	bUseWorldCoordsForFight = false;
-	if(ped->dwAction == 36 || ped->dwAction == 48 || ped->dwAction == 49 || !ped->IsPedHeadAbovePos(-0.3f))
-		return &CTempColModels__ms_colModelPedGroundHit;
-	return ((CPedModelInfo*)CModelInfo::ms_modelInfoPtrs[ped->nModelIndex])->hitColModel;
+	if(ped->m_ePedState == PEDSTATE_FALL || ped->m_ePedState == PEDSTATE_DIE || ped->m_ePedState == PEDSTATE_DEAD || !ped->IsPedHeadAbovePos(-0.3f))
+		return &CTempColModels::ms_colModelPedGroundHit;
+#ifdef ANIMATE_PED_COL_MODEL
+	return CPedModelInfoPS::AnimatePedColModel(((CPedModelInfoPS*)CModelInfo::GetModelInfo(ped->GetModelIndex()))->GetHitColModel(),
+		RpClumpGetFrame(ped->GetClump()));
+#else
+	return ((CPedModelInfoPS*)CModelInfo::GetModelInfo(ped->GetModelIndex()))->GetHitColModel();
+#endif
 }
 
 void __declspec(naked)
@@ -904,80 +1006,109 @@ FightStrike_hook2(void)
 
 // For Burstable tyre mod
 CColModel*
-GetPedColModel(CPed *ped)
+GetPedColModel(CPedPS *ped)
 {
 	return ped->GetColModel();
 }
 
 void CSpecialFX__Update_Patch()
 {
-	if(IsClumpSkinned(FindPlayerPed()->clump)){
-		int pedid = CPools__GetPedRef(FindPlayerPed()) >> 8;
-		assert(pedid < MAXPEDS);
-		RpAtomic *atomic = weaponAtomics[pedid];
+	if(IsClumpSkinned(FindPlayerPed()->m_pRwClump)){
+		int pedid = CPools::GetPedRef((CPedPS*)FindPlayerPed());
+		
+		RpAtomic *atomic = weaponAtomics[pedid].m_pAtomic;
 
-		LookForBatCB((RwObject*)atomic, (void *)CModelInfo::ms_modelInfoPtrs[172]);
+		LookForBatCB((RwObject*)atomic, (void *)CModelInfo::GetModelInfo(MODEL_BASEBALL_BAT));
 	}else
-		RwFrameForAllObjects(FindPlayerPed()->frames[PED_HANDR]->frame, LookForBatCB, (void*)CModelInfo::ms_modelInfoPtrs[172]);
+		RwFrameForAllObjects(FindPlayerPed()->m_apFrames[PED_HANDR]->m_pFrame, LookForBatCB, (void*)CModelInfo::GetModelInfo(MODEL_BASEBALL_BAT));
 }
 
-enum tParticleType
-{
-	PARTICLE_BLOOD_SMALL = 0x5,
-	PARTICLE_TEST = 0x41,
-};
-
-WRAPPER void * __cdecl CParticle__AddParticle(tParticleType type, CVector const &vecPos, CVector const &vecDir, CEntity *pEntity, float fSize, int nRotationSpeed, int nRotation, int nCurFrame, int nLifeSpan) { EAXJMP(0x50D140); }
-
-bool &CGame__nastyGame = *(bool*)0x5F4DD4;
-WRAPPER RwFrame *RecurseFrameChildrenVisibilityCB(RwFrame *f, void *v) { EAXJMP(0x4EAE20); }
 
 void
-CPed::RemoveBodyPart(int nodeId, bool unk)
+CPedPS::RemoveBodyPart(int m_nNodeId, bool unk)
 {
-	if(frames[nodeId]->frame == NULL){
+	if(m_apFrames[m_nNodeId]->m_pFrame == NULL){
 		printf("Trying to remove ped component");
 		return;
 	}
 
-	if(!CGame__nastyGame)
+	if(!CGame::nastyGame)
 		return;
 
 	CVector point(0.0f, 0.0f, 0.0f);
 
-	if(!IsClumpSkinned(clump)){
-		if(nodeId != PED_HEAD)
-			SpawnFlyingComponent(nodeId, unk);
+	if(!IsClumpSkinned(GetClump())){
+		if(m_nNodeId != PED_HEAD)
+			SpawnFlyingComponent(m_nNodeId, unk);
 	
-		RecurseFrameChildrenVisibilityCB(frames[nodeId]->frame, NULL);
+		RecurseFrameChildrenVisibilityCB(m_apFrames[m_nNodeId]->m_pFrame, NULL);
 	
-		for(RwFrame *f = frames[nodeId]->frame; f; f = (RwFrame *)f->object.parent)
+		for(RwFrame *f = m_apFrames[m_nNodeId]->m_pFrame; f; f = (RwFrame *)f->object.parent)
 			RwV3dTransformPoints((RwV3d*)&point, (RwV3d*)&point, 1, &f->modelling);
 	}else
-		pedIK.GetComponentPosition((RwV3d*)&point, nodeId);
+		m_PedIK.GetComponentPosition(*(RwV3d*)&point, m_nNodeId);
 
 	if(GetIsOnScreen()){
-		CParticle__AddParticle(PARTICLE_TEST, point, CVector(0.0f, 0.0f, 0.0f), 0, 0.1f, 0, 0, 0, 0);
+		CParticle::AddParticle(PARTICLE_TEST, point, CVector(0.0f, 0.0f, 0.0f), 0, 0.1f, 0, 0, 0, 0);
 
 		for(int i = 0; i < 16; i++)
-			CParticle__AddParticle(PARTICLE_BLOOD_SMALL, point, CVector(0.0f, 0.0f, 0.03f), 0, 0.0f, 0, 0, 0, 0);
+			CParticle::AddParticle(PARTICLE_BLOOD_SMALL, point, CVector(0.0f, 0.0f, 0.03f), 0, 0.0f, 0, 0, 0, 0);
 	}
 
-	bfFlagsC = bfFlagsC & ~0x20 | 0x20;
-	byteBodyPartBleeding = nodeId;
+	bBodyPartJustCameOff = true;
+	m_nBodyPartBleeding = m_nNodeId;
 }
 
-void PedEx::SizeHead()
+CVector CPedPS::GetNodePosition(int32 node)
 {
-	if((bfFlagsC >> 5) & 1 && byteBodyPartBleeding == PED_HEAD){
-		RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(clump);
-		int bonetag = ConvertPedNode2BoneTag(PED_HEAD);
-		RwUInt32 index = RpHAnimIDGetIndex(hier, bonetag);
-		RwMatrix *pMatrix = RpHAnimHierarchyGetMatrixArray(hier);
-		RwV3d scale = { 0.0f, 0.0f, 0.0f };
-		RwMatrixScale(&pMatrix[index], &scale, rwCOMBINEPRECONCAT);
+#ifdef PED_SKIN
+	if (IsClumpSkinned(GetClump())) {
+		RwV3d pos = { 0.0f, 0.0f, 0.0f };
+		RpHAnimHierarchy* hier = GetAnimHierarchyFromSkinClump(GetClump());
+		int32 idx = RpHAnimIDGetIndexPS(hier, m_apFrames[node]->m_nNodeId);
+		RwMatrix* mats = RpHAnimHierarchyGetMatrixArrayPS(hier);
+		// this is just stupid
+		//RwV3dTransformPoints(&pos, &pos, 1, &mats[idx]);
+		pos = mats[idx].pos;
+		return pos;
 	}
+	else
+#endif
+	{
+		RwMatrix mat;
+		CPedIK::GetWorldMatrix(m_apFrames[node]->m_pFrame, &mat);
+		return mat.pos;
+	}
+}
 
+void CPedPS::TransformToNode(CVector& pos, int32 node)
+{
+#ifdef PED_SKIN
+	if (IsClumpSkinned(GetClump())) {
+		RpHAnimHierarchy* hier = GetAnimHierarchyFromSkinClump(GetClump());
+		int32 idx = RpHAnimIDGetIndexPS(hier, m_apFrames[node]->m_nNodeId);
+		RwMatrix* mats = RpHAnimHierarchyGetMatrixArrayPS(hier);
+		RwV3dTransformPoints(&pos, &pos, 1, &mats[idx]);
+	}
+	else
+#endif
+	{
+		RwFrame* frame;
+		for (frame = m_apFrames[node]->m_pFrame; frame; frame = RwFrameGetParent(frame))
+			RwV3dTransformPoints(&pos, &pos, 1, RwFrameGetMatrix(frame));
+	}
+}
+
+void CPedPS::SizeHead()
+{
+	if (bBodyPartJustCameOff && m_nBodyPartBleeding == PED_HEAD) {
+		// scale head to 0 if shot off
+		RpHAnimHierarchy* hier = GetAnimHierarchyFromSkinClump(GetClump());
+		int32 idx = RpHAnimIDGetIndexPS(hier, ConvertPedNode2BoneTag(PED_HEAD));
+		RwMatrix* head = &RpHAnimHierarchyGetMatrixArrayPS(hier)[idx];
+		RwV3d zero = { 0.0f, 0.0f, 0.0f };
+		RwMatrixScale(head, &zero, rwCOMBINEPRECONCAT);
+	}
 	/*
 	#define ARRAY_SIZE(array)               (sizeof(array) / sizeof(array[0]))
 	if ( ((unsigned char)bfFlagsC >> 5) & 1
@@ -1021,8 +1152,8 @@ void PedEx::SizeHead()
 		{
 			RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(clump);
 			int bonetag = g[byteBodyPartBleeding].array[i];
-			RwUInt32 index = RpHAnimIDGetIndex(hier, bonetag);
-			RwMatrix *pMatrix = RpHAnimHierarchyGetMatrixArray(hier);
+			RwUInt32 index = RpHAnimIDGetIndexPS(hier, bonetag);
+			RwMatrix *pMatrix = RpHAnimHierarchyGetMatrixArrayPS(hier);
 			RwV3d scale = { 0.0f, 0.0f, 0.0f };
 			RwMatrixScale(&pMatrix[index], &scale, rwCOMBINEPRECONCAT);
 		}
@@ -1031,68 +1162,403 @@ void PedEx::SizeHead()
 	*/
 }
 
-static void (__thiscall *playerpedcontrol)(CPlayerPed *ped);
-void CPlayerPed::ProcessControl_hook(void)
+PedNode CPedPS::GetFightMoveNode() const
 {
-	playerpedcontrol(this);
-	if(IsClumpSkinned(this->clump))
-		// Update HAnim in first person mode
-		if((this->bfFlagsB & 4) == 0)
-			UpdateRpHAnim();
+	if (bLC01)
+	{
+		switch (m_nCurFightMove) {
+		case FIGHTMOVE_STDPUNCH:
+		case FIGHTMOVE_PUNCHJAB:
+		case FIGHTMOVE_ROUNDHOUSE:
+		case FIGHTMOVE_BODYBLOW:
+			return PED_HANDR;
+			break;
+		case FIGHTMOVE_KNEE:
+		case FIGHTMOVE_PUNCHHOOK:
+			return PED_HANDL;
+			break;
+		case FIGHTMOVE_KICK:
+		case FIGHTMOVE_LONGKICK:
+		case FIGHTMOVE_GROUNDKICK:
+			return PED_FOOTR;
+			break;
+		case FIGHTMOVE_HEADBUTT:
+			return PED_HEAD;
+			break;
+		}
+	}
+	else
+	{
+		switch (m_nCurFightMove) {
+		case FIGHTMOVE_STDPUNCH:
+		case FIGHTMOVE_PUNCHHOOK:
+		case FIGHTMOVE_BODYBLOW:
+			return PED_HANDR;
+			break;
+		case FIGHTMOVE_IDLE:
+		case FIGHTMOVE_SHUFFLE_F:
+			break;
+		case FIGHTMOVE_KNEE:
+			return PED_LOWERLEGR;
+			break;
+		case FIGHTMOVE_HEADBUTT:
+			return PED_HEAD;
+			break;
+		case FIGHTMOVE_PUNCHJAB:
+			return PED_HANDL;
+			break;
+		case FIGHTMOVE_KICK:
+		case FIGHTMOVE_LONGKICK:
+		case FIGHTMOVE_ROUNDHOUSE:
+		case FIGHTMOVE_GROUNDKICK:
+			return PED_FOOTR;
+			break;
+		}
+	}
+
+	return PED_HEAD;
+}
+
+void CPlayerPedPS::ProcessControlEx(void)
+{
+	CPlayerPed__ProcessControl((CPlayerPed*)this);
+
+	// Update HAnim in first person mode
+	if (!bIsVisible && IsClumpSkinned(GetClump()))
+		UpdateRpHAnim();
+}
+
+static bool32 setCurrentAnim(RpHAnimHierarchy* animI, RpHAnimAnimation* anim)
+{
+	RwInt32 totalSize = anim->interpInfo->keyFrameSize * animI->numNodes;
+	RwUInt8* frames = (RwUInt8*)anim->pFrames;
+	RwUInt8* buffer = (RwUInt8*)animI + 0x5C;
+
+	animI->keyFrameToMatrixCB = anim->interpInfo->keyFrameToMatrixCB;
+	animI->keyFrameBlendCB = anim->interpInfo->keyFrameBlendCB;
+	animI->keyFrameInterpolateCB = anim->interpInfo->keyFrameInterpolateCB;
+	animI->keyFrameAddCB = anim->interpInfo->keyFrameAddCB;
+
+	animI->pCurrentAnim = anim;
+	animI->currentTime = 0.0f;
+	animI->currentKeyFrameSize = anim->interpInfo->keyFrameSize;
+
+	// Copy prev = current = frame[0], next = frame[1]
+	memcpy(buffer, frames, totalSize); // prev
+	memcpy(buffer + totalSize, frames, totalSize); // current
+	memcpy(buffer + (totalSize * 2), frames + anim->interpInfo->keyFrameSize, totalSize); // next
+
+	animI->pNextFrame = frames + (totalSize * 2);
+
+	return TRUE;
 }
 
 void
 pedhooks(void)
 {
-	InjectHook(0x4C52A0, &CPed::SetModelIndex, PATCH_JUMP);
+	//InjectHook(0x5B1200, setCurrentAnim, PATCH_JUMP);
+
+	//InjectHook(0x4C52A0, &CPedPS::SetModelIndex, PATCH_JUMP);
+	static auto CPed__SetModelIndex_ColModel = safetyhook::create_mid(0x4C5321, +[](SafetyHookContext& regs)
+		{
+			CPedPS* ped = (CPedPS*)regs.ebx;
+			CPedModelInfoPS* modelInfo = (CPedModelInfoPS*)CModelInfo::GetModelInfo(ped->m_nModelIndex);
+			assert(modelInfo);
+			if (modelInfo->GetHitColModel() == nil)
+				modelInfo->CreateHitColModelSkinned(ped->m_pRwClump);
+		});
+
 	// call to CEntity::Render() in CPed::Render
-	InjectHook(0x4CF8F0, &CPed::AddWeaponModel, PATCH_JUMP);
-	InjectHook(0x4CF980, &CPed::RemoveWeaponModel, PATCH_JUMP);
-	InjectHook(0x4EB670, &CPed::IsPedHeadAbovePos, PATCH_JUMP);
-	InjectHook(0x4EB5C0, &CPed::DoesLOSBulletHitPed, PATCH_JUMP);
-	InjectHook(0x4D0484, cped__render__hook);
+	InjectHook(0x4CF8F0, &CPedPS::AddWeaponModel, PATCH_JUMP);
+	InjectHook(0x4CF980, &CPedPS::RemoveWeaponModel, PATCH_JUMP);
+	InjectHook(0x4EB670, &CPedPS::IsPedHeadAbovePos, PATCH_JUMP);
+	InjectHook(0x4EB5C0, &CPedPS::DoesLOSBulletHitPed, PATCH_JUMP);
 
-	InjectHook(0x4CFE17, cped_prerender_hook1, PATCH_JUMP);
-	InjectHook(0x4CFE92, cped_prerender_hook2, PATCH_JUMP);
+	plugin::Events::pedRenderEvent.before += [](CPed* ped) // moved from PreRender
+		{
+			CPedPS* pedPS = (CPedPS*)ped;
 
-	InjectHook(0x4C788B, CalculateNewVelocity_hook, PATCH_JUMP);
-	InjectHook(0x4CC811, PlayFootSteps_hook1, PATCH_JUMP);
-	InjectHook(0x4CC9FB, PlayFootSteps_hook2, PATCH_JUMP);
-	InjectHook(0x4D7818, FinishLaunchCB_hook1, PATCH_JUMP);
-	InjectHook(0x4D7970, FinishLaunchCB_hook2, PATCH_JUMP);
-	InjectHook(0x4E70AE, Attack_hook1, PATCH_JUMP);
-	InjectHook(0x4E6E81, Attack_hook2, PATCH_JUMP);	// one handed weapons
-	InjectHook(0x4E8026, Fight_hook, PATCH_JUMP);
-	InjectHook(0x4E781A, StartFightDefend_hook, PATCH_JUMP);
-	InjectHook(0x4C1FF0, CopAI_hook, PATCH_JUMP);
+			if (IsClumpSkinned(pedPS->GetClump())) {
+				pedPS->UpdateRpHAnim(); // !!!
 
-	InterceptVmethod(&playerpedcontrol, &CPlayerPed::ProcessControl_hook, 0x5FA520);
+				if (pedPS->bBodyPartJustCameOff && pedPS->m_nBodyPartBleeding == PED_HEAD) {
+					// scale head to 0 if shot off
+					pedPS->SizeHead();
+				}
+			}
+		};
+	plugin::Events::pedRenderEvent.after += [](CPed* ped)
+		{
+			((CPedPS*)ped)->RenderEx();
+		};
 
-	InjectHook(0x4EF7EA, &CPed::ctor);
-	InjectHook(0x4C2E4D, &CPed::ctor);
-	InjectHook(0x4C11BE, &CPed::ctor);
-	InjectHook(0x4BFF3D, &CPed::ctor);
+	//static auto CPed__PreRender_Head = safetyhook::create_mid(0x4CFE12, +[](SafetyHookContext& regs)
+	//	{
+	//		CPedPS* ped = (CPedPS*)regs.ecx;
+	//		
+	//		if (IsClumpSkinned(ped->GetClump())) {
+	//			ped->UpdateRpHAnim();
+
+	//			if (ped->bBodyPartJustCameOff && ped->m_nBodyPartBleeding == PED_HEAD) {
+	//				// scale head to 0 if shot off
+	//				ped->SizeHead();
+	//			}
+	//		}
+	//	});
+	static auto CPed__PreRender_BloodPos = safetyhook::create_mid(0x4CFED6, +[](SafetyHookContext& regs)
+		{
+			CPedPS* ped = (CPedPS*)regs.eax;
+			CVector& bloodPos = *(CVector*)(regs.esp + 36);
+
+			ped->TransformToNode(bloodPos, ped->m_nBodyPartBleeding);
+		});
+
+	//InjectHook(0x4CFE17, cped_prerender_hook1, PATCH_JUMP);
+	//InjectHook(0x4CFE92, cped_prerender_hook2, PATCH_JUMP);
+
+	static auto CPed__CalculateNewVelocity_Legs = safetyhook::create_mid(0x4C788F, +[](SafetyHookContext& regs)
+		{
+			CPedPS* ped = (CPedPS*)regs.ebx;
+			LimbOrientation& newUpperLegs = *(LimbOrientation*)(regs.esp + 48);
+
+			if(IsClumpSkinned(ped->GetClump())){
+/*
+				// this looks shit
+				newUpperLegs.pitch = 0.0f;
+				RwV3d axis = { -1.0f, 0.0f, 0.0f };
+				RtQuatRotatePS(&m_pFrames[PED_UPPERLEGL]->hanimFrame->q, &axis, RADTODEG(newUpperLegs.yaw), rwCOMBINEPRECONCAT);
+				RtQuatRotatePS(&m_pFrames[PED_UPPERLEGR]->hanimFrame->q, &axis, RADTODEG(newUpperLegs.yaw), rwCOMBINEPRECONCAT);
+*/
+				newUpperLegs.m_fPitch = 0.1f;
+				RwV3d Xaxis = { 1.0f, 0.0f, 0.0f };
+				RwV3d Zaxis = { 0.0f, 0.0f, 1.0f };
+				RtQuatRotatePS(&ped->m_apFrames[PED_UPPERLEGL]->m_pAnimFrame->q, &Zaxis, RADTODEG(newUpperLegs.m_fPitch), rwCOMBINEPOSTCONCAT);
+				RtQuatRotatePS(&ped->m_apFrames[PED_UPPERLEGL]->m_pAnimFrame->q, &Xaxis, RADTODEG(newUpperLegs.m_fYaw), rwCOMBINEPOSTCONCAT);
+				RtQuatRotatePS(&ped->m_apFrames[PED_UPPERLEGR]->m_pAnimFrame->q, &Zaxis, RADTODEG(newUpperLegs.m_fPitch), rwCOMBINEPOSTCONCAT);
+				RtQuatRotatePS(&ped->m_apFrames[PED_UPPERLEGR]->m_pAnimFrame->q, &Xaxis, RADTODEG(newUpperLegs.m_fYaw), rwCOMBINEPOSTCONCAT);
+				ped->bDontAcceptIKLookAts = true;
+
+				regs.eip = 0x4C78C7;
+			}
+		});
+	//InjectHook(0x4C788B, CalculateNewVelocity_hook, PATCH_JUMP);
+
+	static auto CPed__PlayFootSteps_L = safetyhook::create_mid(0x4CC829, +[](SafetyHookContext& regs)
+		{
+			CPedPS* ped = (CPedPS*)regs.ebx;
+			CVector& footPos = *(CVector*)(regs.esp + 24);
+			if (IsClumpSkinned(ped->GetClump())) {
+				ped->TransformToNode(footPos, PED_FOOTL);
+				regs.eip = 0x4CC855;
+			}
+		});
+	//InjectHook(0x4CC811, PlayFootSteps_hook1, PATCH_JUMP);
+	static auto CPed__PlayFootSteps_R = safetyhook::create_mid(0x4CCA13, +[](SafetyHookContext& regs)
+		{
+			CPedPS* ped = (CPedPS*)regs.ebx;
+			CVector& footPos = *(CVector*)(regs.esp + 60);
+			if (IsClumpSkinned(ped->GetClump())) {
+				ped->TransformToNode(footPos, PED_FOOTR);
+				regs.eip = 0x4CCA3F;
+			}
+		});
+	//InjectHook(0x4CC9FB, PlayFootSteps_hook2, PATCH_JUMP);
+
+	static auto CPed__FinishLaunchCB_FootprintL = safetyhook::create_mid(0x4D7818, +[](SafetyHookContext& regs)
+		{
+			CPedPS* ped = (CPedPS*)regs.ebp;
+			CVector& bloodPos = *(CVector*)(regs.esp + 72);
+			if (IsClumpSkinned(ped->GetClump())) {
+				ped->TransformToNode(bloodPos, PED_FOOTL);
+				regs.eip = 0x4D7837;
+			}
+		});
+	//InjectHook(0x4D7818, FinishLaunchCB_hook1, PATCH_JUMP);
+	static auto CPed__FinishLaunchCB_FootprintR = safetyhook::create_mid(0x4D7970, +[](SafetyHookContext& regs)
+		{
+			CPedPS* ped = (CPedPS*)regs.ebp;
+			CVector& bloodPos = *(CVector*)(regs.esp + 72);
+			if (IsClumpSkinned(ped->GetClump())) {
+				ped->TransformToNode(bloodPos, PED_FOOTR);
+				regs.eip = 0x4D798F;
+			}
+		});
+	//InjectHook(0x4D7970, FinishLaunchCB_hook2, PATCH_JUMP);
+	static auto CPed__Attack_Shotgun = safetyhook::create_mid(0x4E70BC, +[](SafetyHookContext& regs)
+		{
+			CPedPS* ped = (CPedPS*)regs.ebx;
+			CVector& firePos = *(CVector*)(regs.esp + 56);
+			if (IsClumpSkinned(ped->GetClump())) {
+				ped->TransformToNode(firePos, PED_HANDR);
+				regs.eip = 0x4E70F1;
+			}
+		});
+	//InjectHook(0x4E70AE, Attack_hook1, PATCH_JUMP);
+	static auto CPed__Attack_OneHanded = safetyhook::create_mid(0x4E6E81, +[](SafetyHookContext& regs)
+		{
+			CPedPS* ped = (CPedPS*)regs.ebx;
+			CVector& firePos = *(CVector*)(regs.esp + 44);
+			CAnimBlendAssociation* weaponAnimAssoc = (CAnimBlendAssociation*)regs.ebp;
+			if (IsClumpSkinned(ped->GetClump())) {
+				ped->TransformToNode(firePos, weaponAnimAssoc->m_nAnimID == ANIM_MAN_KICK_FLOOR ? PED_FOOTR : PED_HANDR);
+				regs.eip = 0x4E6EA0;
+			}
+		});
+	//InjectHook(0x4E6E81, Attack_hook2, PATCH_JUMP);	// one handed weapons
+	static auto CPed__Fight_Move = safetyhook::create_mid(0x4E8090, +[](SafetyHookContext& regs)
+		{
+			CPedPS* ped = (CPedPS*)regs.ebp;
+			CVector& touchingNodePos = *(CVector*)(regs.esp + 108);
+			if (IsClumpSkinned(ped->GetClump())) {
+
+				PedNode node = ped->GetFightMoveNode();
+				ped->TransformToNode(touchingNodePos, node);
+				regs.eip = 0x4E80B5;
+			}
+		});
+	//InjectHook(0x4E8026, Fight_hook, PATCH_JUMP);
+	static auto CPed__StartFightDefend_BloodPos = safetyhook::create_mid(0x4E781A, +[](SafetyHookContext& regs)
+		{
+			CPedPS* ped = (CPedPS*)regs.ebp;
+			RwMatrix& mat = *(RwMatrix*)(regs.esp + 16);
+			if (IsClumpSkinned(ped->GetClump())) {
+
+				CVector headPos = ped->GetNodePosition(PED_HEAD);
+				for (int i = 0; i < 4; ++i) {
+					CVector bloodDir(0.0f, 0.0f, 0.1f);
+					CVector bloodPos = headPos - 0.2f * ped->GetForward();
+					CParticle::AddParticle(PARTICLE_BLOOD, bloodPos, bloodDir, nil, 0.0f, 0, 0, 0, 0);
+				}
+				regs.eip = 0x4E78E4;
+			}
+		});
+	//InjectHook(0x4E781A, StartFightDefend_hook, PATCH_JUMP);
+	static auto CCopPed__CopAI_Attack = safetyhook::create_mid(0x4C1FF0, +[](SafetyHookContext& regs)
+		{
+			CPedPS* ped = (CPedPS*)regs.ebx;
+			CVector& gunPos = *(CVector*)(regs.esp + 48);
+			if (IsClumpSkinned(ped->GetClump())) {
+
+				ped->TransformToNode(gunPos, PED_HANDR);
+				regs.eip = 0x4C201F;
+			}
+		});
+	//InjectHook(0x4C1FF0, CopAI_hook, PATCH_JUMP);
+
+	CPlayerPed__ProcessControl = ((ProcessControl_t*)0x5FA500)[8]; // CPlayerPed vTable
+	injector::WriteMemory(0x5FA500 + (8 * sizeof(uintptr)), &CPlayerPedPS::ProcessControlEx, true);
+
+	//InjectHook(0x4EF7EA, &CPedPS::ctor);
+	//InjectHook(0x4C2E4D, &CPedPS::ctor);
+	//InjectHook(0x4C11BE, &CPedPS::ctor);
+	//InjectHook(0x4BFF3D, &CPedPS::ctor);
+	plugin::Events::pedCtorEvent.before += [](CPed* ped)
+		{
+			weaponAtomics[CPools::GetPedRef(ped)] = CWeaponAtomicData();
+		};
 
 	// not CPed but what the hell
 
-	InjectHook(0x55D813, FireInstantHit_hook, PATCH_JUMP);
+	static auto CWeapon_FireInstantHit = safetyhook::create_mid(0x55D80C, +[](SafetyHookContext& regs)
+		{
+			CPedPS* ped = (CPedPS*)regs.ebp;
+			CVector& target = *(CVector*)(regs.esp + 132);
+			if (IsClumpSkinned(ped->GetClump())) {
+
+				ped->TransformToNode(target, PED_HANDR);
+				regs.eip = 0x55D838;
+			}
+		});
+	//InjectHook(0x55D813, FireInstantHit_hook, PATCH_JUMP);
 
 	// We *have* to animate the hit colmodel because
 	// the initial bone positions at creation are wrong!
 	// redirect two short jumps to alignment bytes and insert jump there
-	InjectHook(0x4B0D42, ProcessLineOfSightSectorList_hook2, PATCH_JUMP);
-	InjectHook(0x4E900C, FightStrike_hook2, PATCH_JUMP);
+
+	static auto CWorld__ProcessLineOfSightSectorList_ColModel = safetyhook::create_mid(0x4B0D42, +[](SafetyHookContext& regs)
+		{
+			CPedPS* ped = (CPedPS*)regs.ebp;
+			//bool& deadPeds = *(bool*)(regs.esp);
+
+			regs.edx = (uintptr)GetPedColModel(ped);
+			regs.eip = 0x4B0D77;
+		});
+	//InjectHook(0x4B0D42, ProcessLineOfSightSectorList_hook2, PATCH_JUMP);
+
+	//static auto CPed_FightStrike_ColModel = safetyhook::create_mid(0x4E9057, +[](SafetyHookContext& regs)
+	//	{
+	//		CPedPS* ped = (CPedPS*)regs.ebp;
+	//		CPedPS* nearPed = *(CPedPS**)(regs.esp + 12);
+
+	//		regs.esi = (uintptr)GetFightColModel(nearPed);
+	//	});
+	//InjectHook(0x4E900C, FightStrike_hook2, PATCH_JUMP);
 
 #ifdef FIREHEADFIXES
 	//VC stuff
 	/*************************************************/
-	InjectHook(0x4E9065, FightStrikeHook, PATCH_JUMP);
+	static auto CPed_FightStrike_VC = safetyhook::create_mid(0x4E900C, +[](SafetyHookContext& regs)
+		{
+			CPedPS* ped = (CPedPS*)regs.ebp;
+			CPedPS* nearPed = *(CPedPS**)(regs.esp + 12);
+			if (!IsClumpSkinned(nearPed->GetClump()))
+				return;
+
+			CVector& touchedNodePos = *(CVector*)(regs.ebx);
+			float& maxDistanceToBeat = *(float*)(regs.esp + 48);
+			CVector& attackDistance = *(CVector*)(regs.esp + 64);
+			bool& pedFound = *(bool*)(regs.esp + 20);
+
+			
+			float radius = tFightMoves[ped->m_nCurFightMove].m_fStrikeRadius;
+			CVector nearPedCentre;
+
+			// Have to animate a skinned clump because the initial col model is useless
+			CColModel* hisCol = ((CPedModelInfoPS*)CModelInfo::GetModelInfo(nearPed->GetModelIndex()))->AnimatePedColModelSkinnedWorld(nearPed->GetClump());
+
+			nearPed->GetBoundCentre(nearPedCentre);
+			CVector potentialAttackDistance = nearPedCentre - touchedNodePos;
+
+			// He can beat us
+			if (sq(maxDistanceToBeat) > potentialAttackDistance.MagnitudeSqr()) {
+
+				for (int j = 0; j < hisCol->m_nNumOfSpheres; j++) {
+					attackDistance = hisCol->m_pSpheres[j].m_vecCenter;
+					attackDistance -= touchedNodePos;
+					CColSphere *hisPieces = hisCol->m_pSpheres;
+					maxDistanceToBeat = hisPieces[j].m_fRadius + radius;
+
+					// We can beat him too
+					if (sq(maxDistanceToBeat) > attackDistance.MagnitudeSqr()) {
+						//FightHitPed(nearPed, touchedNodePos, attackDistance, hisPieces[j].piece);
+						pedFound = 1;
+						break;
+					}
+				}
+			}
+			regs.eip = 0x4E9131;
+		});
+	//InjectHook(0x4E9065, FightStrikeHook, PATCH_JUMP);
+
 	InjectHook(0x55CADE, FireMeleeHook, PATCH_JUMP);
 	InjectHook(0x55CBE4, FireMeleeHook2, PATCH_JUMP);
 	/*************************************************/
 #endif
 
-	InjectHook(0x4EAEE0, &CPed::RemoveBodyPart, PATCH_JUMP);
+#ifdef FIX_BUGS
+	// extend headbutt move because it's often not registered with skinned peds
+	static auto CPed__Fight_HeadbuttHack = safetyhook::create_mid(0x4E80B5, +[](SafetyHookContext& regs)
+		{
+			CPedPS* ped = (CPedPS*)regs.ebp;
+			CVector& touchingNodePos = *(CVector*)(regs.esp + 108);
+			if (IsClumpSkinned(ped->GetClump())) {
+				if (ped->m_nCurFightMove == FIGHTMOVE_HEADBUTT)
+					touchingNodePos += 0.3f * ped->GetForward();
+			}
+		});
+#endif
+
+	InjectHook(0x4EAEE0, &CPedPS::RemoveBodyPart, PATCH_JUMP);
 
 
 

@@ -1,44 +1,39 @@
 #include "iii_anim.h"
 
-CAnimBlendClumpData::CAnimBlendClumpData(void) { ctor(); }
+CAnimBlendClumpDataPS::CAnimBlendClumpDataPS(void) { ctor(); }
 
-CAnimBlendClumpData::~CAnimBlendClumpData(void) { dtor(); }
+CAnimBlendClumpDataPS::~CAnimBlendClumpDataPS(void) { dtor(); }
 
 void
-CAnimBlendClumpData::ctor(void)
+CAnimBlendClumpDataPS::ctor(void)
 {
-	this->numFrames = 0;
-	this->pedPosition = NULL;
-	this->frames = NULL;
-	this->nextAssoc = NULL;
-	this->prevAssoc = NULL;
+	numFrames = 0;
+	m_vecVelocity2d = nil;
+	frames = nil;
+	link.Init();
 }
 
 void
-CAnimBlendClumpData::dtor(void)
+CAnimBlendClumpDataPS::dtor(void)
 {
-	if(this->prevAssoc)
-		*(void**)this->prevAssoc = this->nextAssoc;
-	if(this->nextAssoc)
-		*((void**)this->nextAssoc + 1) = this->prevAssoc;
-	this->nextAssoc = NULL;
-	this->prevAssoc = NULL;
-	if(this->frames)
-		RwFreeAlign(this->frames);
+	link.Remove();
+	if (frames)
+		RwFreeAlign(frames);
 }
 
 void
-CAnimBlendClumpData::SetNumberOfBones(int n)
+CAnimBlendClumpDataPS::SetNumberOfFrames(int n)
 {
-	if(this->frames)
-		RwFreeAlign(this->frames);
-	this->frames = (AnimBlendFrameData*)RwMallocAlign((sizeof(AnimBlendFrameData)*n + 0x3F)&~0x3F, 64);
-	this->numFrames = n;
+	if (frames)
+		RwFreeAlign(frames);
+	numFrames = n;
+	frames = (AnimBlendFrameData*)RwMallocAlign(numFrames * sizeof(AnimBlendFrameData), 64);
 }
 
 void
-CAnimBlendClumpData::ForAllFrames(void (*cb)(AnimBlendFrameData*, void*), void *arg)
+CAnimBlendClumpDataPS::ForAllFrames(void (*cb)(AnimBlendFrameData*, void*), void *arg)
 {
-	for(int i = 0; i < this->numFrames; i++)
-		cb(&this->frames[i], arg);
+	int i;
+	for (i = 0; i < numFrames; i++)
+		cb(&frames[i], arg);
 }

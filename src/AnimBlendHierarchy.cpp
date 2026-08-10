@@ -1,80 +1,77 @@
 #include "iii_anim.h"
 
-WRAPPER void CLink_CAnimBlendHierarchy::Insert(CLink_CAnimBlendHierarchy*) { EAXJMP(0x404460); }
-WRAPPER void CLink_CAnimBlendHierarchy::Remove(void) { EAXJMP(0x404480); }
-
-WRAPPER void CLinkList_CAnimBlendHierarchy::Init(int n) { EAXJMP(0x404370); }
-WRAPPER void CLinkList_CAnimBlendHierarchy::Shutdown(void) { EAXJMP(0x4043E0); }
-WRAPPER CLink_CAnimBlendHierarchy *CLinkList_CAnimBlendHierarchy::Insert(CAnimBlendHierarchy**) { EAXJMP(0x404400); }
-WRAPPER void CLinkList_CAnimBlendHierarchy::Remove(CLink_CAnimBlendHierarchy*) { EAXJMP(0x404440); }
-
-CAnimBlendHierarchy::CAnimBlendHierarchy(void)
+CAnimBlendHierarchyPS::CAnimBlendHierarchyPS(void)
 {
-	this->blendSequences = NULL;
-	this->numSequences = 0;
-	this->compressed = 0;
-	this->totalLength = 0.0f;
-	this->linkPtr = NULL;
+	sequences = nil;
+	numSequences = 0;
+	compressed = 0;
+	totalLength = 0.0f;
+	linkPtr = nil;
 }
 
 void
-CAnimBlendHierarchy::dtor(void) { }
+CAnimBlendHierarchyPS::dtor(void) { }
 
-CAnimBlendHierarchy::~CAnimBlendHierarchy(void) { }
+CAnimBlendHierarchyPS::~CAnimBlendHierarchyPS(void) { }
 
 void
-CAnimBlendHierarchy::Shutdown(void)
+CAnimBlendHierarchyPS::Shutdown(void)
 {
 	RemoveAnimSequences();
-	this->compressed = 0;
-	this->linkPtr = NULL;
+	compressed = 0;
+	linkPtr = nil;
 }
 
 void
-CAnimBlendHierarchy::SetName(const char *name)
+CAnimBlendHierarchyPS::SetName(const char *name)
 {
 	strncpy(this->name, name, 24);
 }
 
 void
-CAnimBlendHierarchy::CalcTotalTime(void)
+CAnimBlendHierarchyPS::CalcTotalTime(void)
 {
-	this->totalLength = 0.0f;
-	for(int i = 0; i < this->numSequences; i++){
-		CAnimBlendSequence *seq = &this->blendSequences[i];
-		float acc = 0.0f;
-		for(int j = 0; j < seq->numFrames; j++)
-			acc += ((RFrame*)GETFRAME(seq, j))->time;
-		if(acc > this->totalLength)
-			this->totalLength = acc;
+	int i, j;
+	totalLength = 0.0f;
+
+	for(i = 0; i < numSequences; i++){
+		float seqTime = 0.0f;
+		for(j = 0; j < sequences[i].numFrames; j++)
+			seqTime += sequences[i].GetKeyFrame(j)->deltaTime;
+		totalLength = Max(totalLength, seqTime);
 	}
 }
 
 void
-CAnimBlendHierarchy::RemoveQuaternionFlips(void)
+CAnimBlendHierarchyPS::RemoveQuaternionFlips(void)
 {
-	for(int i = 0; i < this->numSequences; i++)
-		this->blendSequences[i].RemoveQuaternionFlips();
+	int i;
+
+	for(i = 0; i < numSequences; i++)
+		sequences[i].RemoveQuaternionFlips();
 }
 
 void
-CAnimBlendHierarchy::RemoveAnimSequences(void)
+CAnimBlendHierarchyPS::RemoveAnimSequences(void)
 {
-	if(this->blendSequences)
-		destroy_array(this->blendSequences, &CAnimBlendSequence::dtor);
-	this->numSequences = 0;
+	//if(this->sequences)
+	//	destroy_array(this->sequences, &CAnimBlendSequence::dtor);
+	//this->numSequences = 0;
+
+	delete[] sequences;
+	numSequences = 0;
 }
 
 void
-CAnimBlendHierarchy::Uncompress(void)
+CAnimBlendHierarchyPS::Uncompress(void)
 {
-	if(this->totalLength == 0.0f)
-		this->CalcTotalTime();
-	this->compressed = 0;
+	if(totalLength == 0.0f)
+		CalcTotalTime();
+	compressed = 0;
 }
 
 void
-CAnimBlendHierarchy::RemoveUncompressedData(void)
+CAnimBlendHierarchyPS::RemoveUncompressedData(void)
 {
-	this->compressed = 1;
+	compressed = 1;
 }

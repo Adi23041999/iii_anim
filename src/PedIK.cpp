@@ -1,389 +1,480 @@
 #include "iii_anim.h"
+#include "CGeneral.h"
+#include "CCamera.h"
 
-WRAPPER void __stdcall CPedIK::ExtractYawAndPitchLocal(RwMatrixTag *, float *, float *) { EAXJMP(0x4ED2C0); }
-WRAPPER void __stdcall CPedIK::ExtractYawAndPitchWorld(RwMatrixTag *, float *, float *) { EAXJMP(0x4ED140); }
-WRAPPER RwMatrix *CPedIK::GetWorldMatrix(RwFrame *, RwMatrixTag *) { EAXJMP(0x4ED060); }
-WRAPPER int __stdcall CPedIK::MoveLimb(LimbOrientation *, float, float, float *) { EAXJMP(0x4ED440); }
-float *CPedIK::ms_headInfo = (float*)0x5F9F5C;
-float *CPedIK::ms_headRestoreInfo = (float*)0x5F9F74;
-float *CPedIK::ms_torsoInfo = (float*)0x5F9F8C;
-float *CPedIK::ms_upperArmInfo = (float*)0x5F9FA4;
-float *CPedIK::ms_lowerArmInfo = (float*)0x5F9FBC;
+class CCamEx : public CCam
+{
+public:
+	bool Using3rdPersonMouseCam(void);
+};
+WRAPPER bool CCamEx::Using3rdPersonMouseCam(void) { EAXJMP(0x457460); }
 
-WRAPPER double CGeneral__LimitRadianAngle(float) { EAXJMP(0x48CB90); }
-
-const RwV3d xAxis = { 1.0f, 0.0f, 0.0f};
-const RwV3d yAxis = { 0.0f, 1.0f, 0.0f};
-const RwV3d zAxis = { 0.0f, 0.0f, 1.0f};
+inline RwMatrix*
+GetBoneMatrix(CPed* ped, int32 bone)
+{
+	RpHAnimHierarchy* hier = GetAnimHierarchyFromSkinClump(ped->m_pRwClump);
+	int idx = RpHAnimIDGetIndexPS(hier, bone);
+	RwMatrix* mats = RpHAnimHierarchyGetMatrixArrayPS(hier);
+	return &mats[idx];
+}
+inline RwMatrix*
+GetComponentMatrix(CPed* ped, int32 node)
+{
+	return GetBoneMatrix(ped, ped->m_apFrames[node]->m_nNodeId);
+}
 
 void
-CPedIK::GetComponentPosition(RwV3d *pos, int id)
+CPedIKPS::GetComponentPosition(RwV3d& pos, uint32 node)
 {
 	RwFrame *f;
 	RwMatrix *mat;
 
-	if(IsClumpSkinned(this->ped->clump)){
-		pos->x = 0.0f;
-		pos->y = 0.0f;
-		pos->z = 0.0f;
-		RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(this->ped->clump);
-		RwInt32 idx = RpHAnimIDGetIndex(hier, this->ped->frames[id]->nodeID);
-		RwMatrix *mats = RpHAnimHierarchyGetMatrixArray(hier);
-		RwV3dTransformPoints(pos, pos, 1, &mats[idx]);
-	}else{
-		f = this->ped->frames[id]->frame;
-		mat = &f->modelling;
-		*pos = mat->pos;
-		for(f = (RwFrame*)f->object.parent; f; f = (RwFrame*)f->object.parent)
-			RwV3dTransformPoints(pos, pos, 1, &f->modelling);
+#ifdef PED_SKIN
+	if(IsClumpSkinned(m_pPed->m_pRwClump)){
+		pos = GetComponentMatrix(m_pPed, node)->pos;
+	}else
+#endif
+	{
+		f = m_pPed->m_apFrames[node]->m_pFrame;
+		mat = RwFrameGetMatrix(f);
+		pos = mat->pos;
+
+		for (f = RwFrameGetParent(f); f; f = RwFrameGetParent(f))
+			RwV3dTransformPoints(&pos, &pos, 1, RwFrameGetMatrix(f));
 	}
 }
 
 void
-CPedIK::ExtractYawAndPitchLocalSkinned(AnimBlendFrameData *frameData, float *yaw, float *pitch)
+CPedIKPS::ExtractYawAndPitchLocalSkinned(AnimBlendFrameData *node, float *yaw, float *pitch)
 {
 	RwMatrix *mat = RwMatrixCreate();
-	RtQuatConvertToMatrix(&frameData->hanimframe->q, mat);
-	CPedIK::ExtractYawAndPitchLocal(mat, yaw, pitch);
+	RtQuatConvertToMatrix(&node->m_pAnimFrame->q, mat);
+	ExtractYawAndPitchLocal(mat, yaw, pitch);
 	RwMatrixDestroy(mat);
 }
 
 void
-CPedIK::RotateHead(void)
+CPedIKPS::RotateHead(void)
 {
-	RtQuat *q = &this->ped->frames[PED_HEAD]->hanimframe->q;
-	RtQuatRotate(q, &xAxis, RAD2DEG(this->headOrient.phi), rwCOMBINEREPLACE);
-	RtQuatRotate(q, &zAxis, RAD2DEG(this->headOrient.theta), rwCOMBINEPOSTCONCAT);
-	this->ped->bfFlagsI |= 0x20;
+	RtQuat *q = &m_pPed->m_apFrames[PED_HEAD]->m_pAnimFrame->q;
+	RtQuatRotatePS(q, &XaxisIK, RADTODEG(m_sHead.m_fYaw), rwCOMBINEREPLACE);
+	RtQuatRotatePS(q, &ZaxisIK, RADTODEG(m_sHead.m_fPitch), rwCOMBINEPOSTCONCAT);
+	m_pPed->bDontAcceptIKLookAts = true;
 }
 
 int
-CPedIK::LookInDirection(float phi, float theta)
+CPedIKPS::LookInDirection(float targetYaw, float targetPitch)
 {
-	int ret;
-	ret = 1;
+	bool success = true;
+	float yaw, pitch;
+#ifdef PED_SKIN
+	if (IsClumpSkinned(m_pPed->m_pRwClump)) {
+		if (!(m_pPed->m_apFrames[PED_HEAD]->m_nFlags & IGNORE_ROTATION)) {
+			m_pPed->m_apFrames[PED_HEAD]->m_nFlags |= IGNORE_ROTATION;
+			//RwMatrix* m = GetComponentMatrix(m_pPed, PED_NECK);
+			RwMatrix* m = GetBoneMatrix(m_pPed, BONE_Storso);
+			m_sHead.m_fYaw = Atan2(-m->at.y, -m->at.x);
+			m_sHead.m_fYaw -= m_pPed->m_fHeadingCurrent;
+			m_sHead.m_fYaw = CGeneral::LimitRadianAngle(m_sHead.m_fYaw);
+			float up = Clamp(m->up.z, -1.0f, 1.0f);
+			m_sHead.m_fPitch = Atan2(-up, Sqrt(1.0f - SQR(-up)));
+		}
 
-	RwMatrix mat;
-	AnimBlendFrameData *frameData = this->ped->frames[PED_HEAD];
-	float alpha, beta;
-	if(IsClumpSkinned(this->ped->clump)){
-		if((frameData->flag & 2) == 0){
-			frameData->flag |= 2;
-			CPedIK::ExtractYawAndPitchLocalSkinned(frameData, &this->headOrient.phi, &this->headOrient.theta);
-		}
-		RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(this->ped->clump);
-		RwInt32 idx = RpHAnimIDGetIndex(hier, 8);
-		mat = RpHAnimHierarchyGetMatrixArray(hier)[idx];
-		CPedIK::ExtractYawAndPitchWorld(&mat, &alpha, &beta);
+		//RwMatrix* m = GetComponentMatrix(m_pPed, PED_NECK);
+		// parent of head is torso
+		RwMatrix* m = GetBoneMatrix(m_pPed, BONE_Storso);
+		yaw = CGeneral::LimitRadianAngle(Atan2(-m->at.y, -m->at.x));
+		float up = Clamp(m->up.z, -1.0f, 1.0f);
+		pitch = Atan2(-up, Sqrt(1.0f - SQR(-up)));
+		float headYaw = CGeneral::LimitRadianAngle(targetYaw - (yaw + m_sTorso.m_fYaw));
+		float headPitch = CGeneral::LimitRadianAngle(targetPitch - pitch) * Cos(Min(Abs(headYaw), HALFPI));
 
-		int foo = CPedIK::MoveLimb(&this->headOrient, CGeneral__LimitRadianAngle(phi - alpha),
-		                           CGeneral__LimitRadianAngle(0.17453294), CPedIK::ms_headInfo);
-		if(foo == 0)
-			ret = 0;
-		if(foo != 2){
-			if(this->flags & 2){
-				this->RotateHead();
-				return ret;
-			}else if(CPedIK::MoveLimb(&this->torsoOrient, CGeneral__LimitRadianAngle(phi),
-					            theta, CPedIK::ms_torsoInfo))
-				ret = 1;
+		eLimbMoveStatus headStatus = (eLimbMoveStatus)MoveLimb(m_sHead, headYaw, headPitch, ms_headInfo);
+		if (headStatus == ANGLES_SET_TO_MAX)
+			success = false;
+
+		if (headStatus != ANGLES_SET_EXACTLY && !bLookaroundHeadOnly)
+			if (MoveLimb(m_sTorso, CGeneral::LimitRadianAngle(targetYaw - m_pPed->m_fHeadingCurrent), targetPitch, ms_torsoInfo))
+				success = true;
+
+		RotateHead();
+
+		if (!bLookaroundHeadOnly)
+			RotateTorso(m_pPed->m_apFrames[PED_TORSO], &m_sTorso, false);
+		return success;
+	}
+	else
+#endif
+	{
+		RwFrame* frame = m_pPed->m_apFrames[PED_HEAD]->m_pFrame;
+		RwMatrix* frameMat = RwFrameGetMatrix(frame);
+
+		if (!(m_pPed->m_apFrames[PED_HEAD]->m_nFlags & IGNORE_ROTATION)) {
+			m_pPed->m_apFrames[PED_HEAD]->m_nFlags |= IGNORE_ROTATION;
+			ExtractYawAndPitchLocal(frameMat, &m_sHead.m_fYaw, &m_sHead.m_fPitch);
 		}
-		if((this->flags & 2) == 0)
-			this->RotateTorso(this->ped->frames[PED_TORSO], &this->torsoOrient, false);
-		this->RotateHead();
-	}else{
-		RwFrame *f = frameData->frame;
-		if((frameData->flag & 2) == 0){
-			frameData->flag |= 2;
-			CPedIK::ExtractYawAndPitchLocal(&f->modelling, &this->headOrient.phi, &this->headOrient.theta);
-		}
-		RwMatrix *worldMat = CPedIK::GetWorldMatrix((RwFrame*)f->object.parent, RwMatrixCreate());
-		CPedIK::ExtractYawAndPitchWorld(worldMat, &alpha, &beta);
+
+		RwMatrix* worldMat = RwMatrixCreate();
+		worldMat = GetWorldMatrix(RwFrameGetParent(frame), worldMat);
+
+		ExtractYawAndPitchWorld(worldMat, &yaw, &pitch);
 		RwMatrixDestroy(worldMat);
 
-		alpha = CGeneral__LimitRadianAngle(phi - (alpha + this->torsoOrient.phi));
-		beta = CGeneral__LimitRadianAngle(theta - beta*cos(alpha));
-		int foo = CPedIK::MoveLimb(&this->headOrient, alpha, beta, CPedIK::ms_headInfo);
-		if(foo == 0)
-			ret = 0;
-		if(foo != 2 && (this->flags & 2) == 0){
-			if(CPedIK::MoveLimb(&this->torsoOrient, CGeneral__LimitRadianAngle(phi - this->ped->fRotationCur),
-				            theta, CPedIK::ms_torsoInfo))
-				ret = 1;
+		yaw += m_sTorso.m_fYaw;
+		float neededYawTurn = CGeneral::LimitRadianAngle(targetYaw - yaw);
+		pitch *= Cos(neededYawTurn);
+
+		float neededPitchTurn = CGeneral::LimitRadianAngle(targetPitch - pitch);
+		eLimbMoveStatus headStatus = (eLimbMoveStatus)MoveLimb(m_sHead, neededYawTurn, neededPitchTurn, ms_headInfo);
+		if (headStatus == ANGLES_SET_TO_MAX)
+			success = false;
+
+		if (headStatus != ANGLES_SET_EXACTLY && !bLookaroundHeadOnly) {
+			float remainingTurn = CGeneral::LimitRadianAngle(targetYaw - m_pPed->m_fHeadingCurrent);
+			if (MoveLimb(m_sTorso, remainingTurn, targetPitch, ms_torsoInfo))
+				success = true;
 		}
-		CMatrix cmat;
-		cmat.ctor(&f->modelling, false);
-		RwV3d pos = cmat.matrix.pos;
-		cmat.SetRotateZ(this->headOrient.theta);
-		cmat.RotateX(this->headOrient.phi);
-		cmat.matrix.pos.x += pos.x;
-		cmat.matrix.pos.y += pos.y;
-		cmat.matrix.pos.z += pos.z;
-		cmat.UpdateRW();
-		if((this->flags & 2) == 0)
-			this->RotateTorso(this->ped->frames[PED_TORSO], &this->torsoOrient, false);
-		cmat.dtor();
+		CMatrix nextFrame = CMatrix(frameMat, false);
+		CVector framePos = nextFrame.GetPosition();
+
+		nextFrame.SetRotateZ(m_sHead.m_fPitch);
+		nextFrame.RotateX(m_sHead.m_fYaw);
+		nextFrame.GetPosition() += framePos;
+		nextFrame.UpdateRW();
+
+		if (!bLookaroundHeadOnly)
+			RotateTorso(m_pPed->m_apFrames[PED_TORSO], &m_sTorso, false);
+
 	}
-	return ret;
+	return success;
 }
 
 bool
-CPedIK::RestoreLookAt(void)
+CPedIKPS::RestoreLookAt(void)
 {
-	bool ret = false;
-	AnimBlendFrameData *frm = this->ped->frames[PED_HEAD];
-	RwMatrix *mat = &frm->frame->modelling;
-
+	bool result = false;
 	float yaw, pitch;
-	if(IsClumpSkinned(this->ped->clump)){
-		if(frm->flag & 2)
-			frm->flag &= ~2;
-		else{
-			CPedIK::ExtractYawAndPitchLocalSkinned(frm, &yaw, &pitch);
-			if(CPedIK::MoveLimb(&this->headOrient, yaw, pitch, CPedIK::ms_headRestoreInfo) == 2)
-				ret = true;
+
+#ifdef PED_SKIN
+	if(IsClumpSkinned(m_pPed->m_pRwClump)){
+		if (m_pPed->m_apFrames[PED_HEAD]->m_nFlags & IGNORE_ROTATION) {
+			m_pPed->m_apFrames[PED_HEAD]->m_nFlags &= (~IGNORE_ROTATION);
+		} else {
+			ExtractYawAndPitchLocalSkinned(m_pPed->m_apFrames[PED_HEAD], &yaw, &pitch);
+			if (MoveLimb(m_sHead, yaw, pitch, ms_headRestoreInfo) == ANGLES_SET_EXACTLY)
+				result = true;
 		}
-		this->RotateHead();
-	}else{
-		if(frm->flag & 2)
-			frm->flag &= ~2;
-		else{
-			CPedIK::ExtractYawAndPitchLocal(mat, &yaw, &pitch);
-			if(CPedIK::MoveLimb(&this->headOrient, yaw, pitch, CPedIK::ms_headRestoreInfo) == 2)
-				ret = true;
+		RotateHead();
+	}else
+#endif
+	{
+		RwMatrix *mat = RwFrameGetMatrix(m_pPed->m_apFrames[PED_HEAD]->m_pFrame);
+		if (m_pPed->m_apFrames[PED_HEAD]->m_nFlags & IGNORE_ROTATION) {
+			m_pPed->m_apFrames[PED_HEAD]->m_nFlags &= (~IGNORE_ROTATION);
+		} else {
+			ExtractYawAndPitchLocal(mat, &yaw, &pitch);
+			if (MoveLimb(m_sHead, yaw, pitch, ms_headRestoreInfo) == ANGLES_SET_EXACTLY)
+				result = true;
 		}
-		CMatrix cmat;
-		cmat.ctor(mat, false);
-		RwV3d pos = cmat.matrix.pos;
-		cmat.SetRotateZ(this->headOrient.theta);
-		cmat.RotateX(this->headOrient.phi);
-		cmat.matrix.pos.x += pos.x;
-		cmat.matrix.pos.y += pos.y;
-		cmat.matrix.pos.z += pos.z;
-		cmat.UpdateRW();
-		cmat.dtor();
+
+		CMatrix matrix(mat, false);
+		CVector pos = matrix.GetPosition();
+		matrix.SetRotateZ(m_sHead.m_fPitch);
+		matrix.RotateX(m_sHead.m_fYaw);
+		matrix.Translate(pos.x, pos.y, pos.z);
+		matrix.UpdateRW();
 	}
-	if((this->flags & 2) == 0)
-		CPedIK::MoveLimb(&this->torsoOrient, 0.0f, 0.0f, CPedIK::ms_torsoInfo);
-	if((this->flags & 2) == 0)
-		this->RotateTorso(this->ped->frames[PED_TORSO], &this->torsoOrient, false);
-	return ret;
+	if (!bLookaroundHeadOnly){
+		MoveLimb(m_sTorso, 0.0f, 0.0f, ms_torsoInfo);
+		if (!bLookaroundHeadOnly)
+			RotateTorso(m_pPed->m_apFrames[PED_TORSO], &m_sTorso, false);
+	}
+	return result;
 }
 
 void
-CPedIK::RotateTorso(AnimBlendFrameData *animBlend, LimbOrientation *limb, bool flag)
+CPedIKPS::RotateTorso(AnimBlendFrameData *node, LimbOrientation *limb, bool changeRoll)
 {
-	if(IsClumpSkinned(this->ped->clump)){
-		RtQuat *q = &animBlend->hanimframe->q;
+#ifdef PED_SKIN
+	if(IsClumpSkinned(m_pPed->m_pRwClump)){
+		RtQuat *q = &node->m_pAnimFrame->q;
+#ifndef FIX_BUGS
 		// this is what the game does (also VC), but it does not look great
-		//RtQuatRotate(q, &xAxis, RAD2DEG(limb->phi), rwCOMBINEPRECONCAT);
-		//RtQuatRotate(q, &zAxis, RAD2DEG(limb->theta), rwCOMBINEPRECONCAT);	// pitch
-
+		RtQuatRotatePS(q, &XaxisIK, RADTODEG(limb->m_fYaw), rwCOMBINEPRECONCAT);
+		RtQuatRotatePS(q, &ZaxisIK, RADTODEG(limb->m_fPitch), rwCOMBINEPRECONCAT);	// pitch
+#else
 		// copied the code from the non-skinned case
 		// this seems to work ok
-		RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(ped->clump);
-		// We can't get the parent matrix but right now we have Smid hardcoded as torso
-		// whose parent is Swaist
-		//int idx = RpHAnimIDGetIndex(hier, BONE_Swaist);
-		// or rather Storso and Smid
-		int idx = RpHAnimIDGetIndex(hier, BONE_Smid);
 
-		// Maybe this matrix isn't what we want?
-		RwMatrix *mat = &RpHAnimHierarchyGetMatrixArray(hier)[idx];
-		RwV3d vec1, vec2, vec3;
+		// We can't get the parent matrix of an hanim frame but
+		// this function is always called with PED_MID, so we know the parent frame.
+		// Trouble is that PED_MID is "Smid" on PS2/PC but BONE_torso on mobile/xbox...
+		// Assuming BONE_torso, the parent is BONE_mid, so let's use that:
+		RwMatrix *mat = GetBoneMatrix(m_pPed, BONE_Smid);
+
+		RwV3d vec1, vec2;
 		vec1.x = mat->right.z;
 		vec1.y = mat->up.z;
 		vec1.z = mat->at.z;
-		float c = cos(ped->fRotationCur);
-		float s = sin(ped->fRotationCur);
+		float c = Cos(m_pPed->m_fHeadingCurrent);
+		float s = Sin(m_pPed->m_fHeadingCurrent);
 		vec2.x = -(c*mat->right.x + s*mat->right.y);
 		vec2.y = -(c*mat->up.x + s*mat->up.y);
 		vec2.z = -(c*mat->at.x + s*mat->at.y);
 
 		// Not sure what exactly to do here
+		RtQuatRotatePS(q, &vec1, RADTODEG(limb->m_fYaw), rwCOMBINEPRECONCAT);
+		RtQuatRotatePS(q, &vec2, RADTODEG(limb->m_fPitch), rwCOMBINEPRECONCAT);
+#endif
+		m_pPed->bDontAcceptIKLookAts = true;
+	}else
+#endif
+	{
+		RwFrame *f = node->m_pFrame;
+		RwMatrix *mat = GetWorldMatrix(RwFrameGetParent(f), RwMatrixCreate());
 
-	//	RtQuatRotate(q, &vec1, RAD2DEG(limb->phi), rwCOMBINEREPLACE);	// this is what VC does
-	//	RtQuatRotate(q, &vec2, RAD2DEG(limb->theta), rwCOMBINEPRECONCAT);
+		RwV3d upVector = { mat->right.z, mat->up.z, mat->at.z };
+		RwV3d rightVector;
+		RwV3d pos = RwFrameGetMatrix(f)->pos;
 
-		RtQuatRotate(q, &vec1, RAD2DEG(limb->phi), rwCOMBINEPRECONCAT);
-		RtQuatRotate(q, &vec2, RAD2DEG(limb->theta), rwCOMBINEPRECONCAT);
+		// rotation == 0 -> looking in y direction
+		// left? vector
+		float c = Cos(m_pPed->m_fHeadingCurrent);
+		float s = Sin(m_pPed->m_fHeadingCurrent);
+		rightVector.x = -(c*mat->right.x + s*mat->right.y);
+		rightVector.y = -(c*mat->up.x + s*mat->up.y);
+		rightVector.z = -(c*mat->at.x + s*mat->at.y);
 
-	//	RtQuatRotate(q, &vec2, RAD2DEG(limb->theta), rwCOMBINEPOSTCONCAT);
-	//	RtQuatRotate(q, &vec1, RAD2DEG(limb->phi), rwCOMBINEPOSTCONCAT);
+		if(changeRoll){
+			// Used when aiming only involves over the legs.(canAimWithArm)
+			// Automatically changes roll(forward rotation) axis of the parts above upper legs while moving, based on position of upper legs.
+			// Not noticeable in normal conditions...
 
-		this->ped->bfFlagsI |= 0x20;
-		return;
+			RwV3d forwardVector;
+			CVector inversedForward = CVector::Cross(CVector(0.0f, 0.0f, 1.0f), mat->up);
+			inversedForward.Normalize();
+			float dotProduct = CVector::Dot(mat->at, inversedForward);
+			if(dotProduct > 1.0f) dotProduct = 1.0f;
+			if(dotProduct < -1.0f) dotProduct = -1.0f;
+			float alpha = Acos(dotProduct);
+
+			if(mat->at.z < 0.0f)
+				alpha = -alpha;
+
+			forwardVector.x = s * mat->right.x - c * mat->right.y;
+			forwardVector.y = s * mat->up.x - c * mat->up.y;
+			forwardVector.z = s * mat->at.x - c * mat->at.y;
+
+			float curYaw, curPitch;
+			ExtractYawAndPitchWorld(mat, &curYaw, &curPitch);
+			RwMatrixRotate(RwFrameGetMatrix(f), &rightVector, RADTODEG(limb->m_fPitch), rwCOMBINEPOSTCONCAT);
+			RwMatrixRotate(RwFrameGetMatrix(f), &upVector, RADTODEG(limb->m_fYaw - (curYaw - m_pPed->m_fHeadingCurrent)), rwCOMBINEPOSTCONCAT);
+			RwMatrixRotate(RwFrameGetMatrix(f), &forwardVector, RADTODEG(alpha), rwCOMBINEPOSTCONCAT);
+		}else{
+			// pitch
+			RwMatrixRotate(RwFrameGetMatrix(f), &rightVector, RADTODEG(limb->m_fPitch), rwCOMBINEPOSTCONCAT);
+			// yaw
+			RwMatrixRotate(RwFrameGetMatrix(f), &upVector, RADTODEG(limb->m_fYaw), rwCOMBINEPOSTCONCAT);
+		}
+		RwFrameGetMatrix(f)->pos = pos;
+		RwMatrixDestroy(mat);
 	}
+}
 
+RwFrame*
+GetFirstFrameCallbackPS(RwFrame* child, void* data)
+{
+	*(RwFrame**)data = child;
+	return nil;
+}
 
+RwFrame*
+GetFirstChildPS(RwFrame *frame)
+{
+	RwFrame *child;
 
-	RwFrame *f = animBlend->frame;
-	RwMatrix *mat = CPedIK::GetWorldMatrix((RwFrame*)f->object.parent, RwMatrixCreate());
-	RwV3d vec1, vec2, vec3;
-	// up vector
-	vec1.x = mat->right.z;
-	vec1.y = mat->up.z;
-	vec1.z = mat->at.z;
-	RwV3d pos = f->modelling.pos;
-	// rotation == 0 -> looking in y direction
-	// left? vector
-	float c = cos(ped->fRotationCur);
-	float s = sin(ped->fRotationCur);
-	vec2.x = -(c*mat->right.x + s*mat->right.y);
-	vec2.y = -(c*mat->up.x + s*mat->up.y);
-	vec2.z = -(c*mat->at.x + s*mat->at.y);
-
-	if(flag){
-		CVector v1, v2, v3;
-		v1.x = mat->up.x;
-		v1.y = mat->up.y;
-		v1.z = mat->up.z;
-		v2.x = 0.0f;
-		v2.y = 0.0f;
-		v2.z = 1.0f;
-		CrossProduct(&v3, &v2, &v1);
-		v3.Normalize();
-		float dot = mat->at.x*v3.x + mat->at.y*v3.y + mat->at.z*v3.z;
-		if(dot > 1.0f) dot = 1.0f;
-		if(dot < -1.0f) dot = -1.0f;
-		float alpha = acos(dot);
-		if(mat->at.z < 0.0f)
-			alpha = -alpha;
-		float c = cos(ped->fRotationCur);
-		float s = sin(ped->fRotationCur);
-		vec3.x = s * mat->right.x - c * mat->right.y;
-		vec3.y = s * mat->up.x - c * mat->up.y;
-		vec3.z = s * mat->at.x - c * mat->at.y;
-		float a, b;
-		CPedIK::ExtractYawAndPitchWorld(mat, &a, &b);
-		RwMatrixRotate(&f->modelling, &vec2, RAD2DEG(limb->theta), rwCOMBINEPOSTCONCAT);
-		RwMatrixRotate(&f->modelling, &vec1, RAD2DEG(limb->phi - (a - ped->fRotationCur)), rwCOMBINEPOSTCONCAT);
-		RwMatrixRotate(&f->modelling, &vec3, RAD2DEG(alpha), rwCOMBINEPOSTCONCAT);
-	}else{
-		// pitch
-		RwMatrixRotate(&f->modelling, &vec2, RAD2DEG(limb->theta), rwCOMBINEPOSTCONCAT);
-		// yaw
-		RwMatrixRotate(&f->modelling, &vec1, RAD2DEG(limb->phi), rwCOMBINEPOSTCONCAT);
-	}
-	f->modelling.pos = pos;
-	RwMatrixDestroy(mat);
+	child = nil;
+	RwFrameForAllChildren(frame, GetFirstFrameCallbackPS, &child);
+	return child;
 }
 
 bool
-CPedIK::PointGunInDirectionUsingArm(float phi, float theta)
+CPedIKPS::PointGunInDirectionUsingArm(float targetYaw, float targetPitch)
 {
-	bool ret = false;
-	RwMatrix *mat;
-	float alpha, beta;
-	RwV3d vec1, vec2, pos;
-	if(IsClumpSkinned(this->ped->clump)){
-		RpHAnimHierarchy *hier = GetAnimHierarchyFromSkinClump(this->ped->clump);
-		mat = RwMatrixCreate();
-		// PED_Shead? really?
-		RwInt32 idx = RpHAnimIDGetIndex(hier, this->ped->frames[PED_HEAD]->nodeID);
-		*mat = RpHAnimHierarchyGetMatrixArray(hier)[idx];
-		CPedIK::ExtractYawAndPitchWorld(mat, &alpha, &beta);
-		RwMatrixDestroy(mat);
-	}else{
-		RwFrame *f = this->ped->frames[PED_UPPERARMR]->frame;
-		mat = CPedIK::GetWorldMatrix((RwFrame*)f->object.parent, RwMatrixCreate());
-		CPedIK::ExtractYawAndPitchWorld(mat, &alpha, &beta);
-		RwMatrixDestroy(mat);
-	}
-	vec1.x = 0.0f;
-	vec1.y = 0.0f;
-	vec1.z = 1.0f;
-	if(IsClumpSkinned(this->ped->clump))
-		theta += 0.17453294f;
-	else{
-		phi = (phi - this->torsoOrient.phi) - 0.2617994f;
-		theta = CGeneral__LimitRadianAngle(theta-beta);
+	bool result = false;
+
+	RwV3d upVector;	// only for non-skinned
+	RwMatrix *matrix;
+	float yaw, pitch;
+#ifdef PED_SKIN
+	if(IsClumpSkinned(m_pPed->m_pRwClump)){
+		matrix = RwMatrixCreate();
+		*matrix = *GetComponentMatrix(m_pPed, PED_UPPERARMR/*PED_HEAD*/);
+		ExtractYawAndPitchWorld(matrix, &yaw, &pitch);
+		RwMatrixDestroy(matrix);
+	}else
+#endif
+	{
+		RwFrame *frame = m_pPed->m_apFrames[PED_UPPERARMR]->m_pFrame;
+		matrix = GetWorldMatrix(RwFrameGetParent(frame), RwMatrixCreate());
+
+		// with PED_SKIN this is actually done below (with a memory leak)
+		upVector.x = matrix->right.z;
+		upVector.y = matrix->up.z;
+		upVector.z = matrix->at.z;
+
+		ExtractYawAndPitchWorld(matrix, &yaw, &pitch);
+		RwMatrixDestroy(matrix);
 	}
 
-	int flag = CPedIK::MoveLimb(&this->upperArmOrient, phi, theta, CPedIK::ms_upperArmInfo);
-	if(flag == 2){
-		this->flags |= 1;
-		ret = true;
-	}
-	if(flag == 0){
-		// only on PC and PS2...wtf?
-	}
-	if(IsClumpSkinned(this->ped->clump)){
-		RtQuat *q = &this->ped->frames[PED_UPPERARMR]->hanimframe->q;
-		RtQuatRotate(q, &xAxis, RAD2DEG(this->upperArmOrient.phi), rwCOMBINEPOSTCONCAT);
-		RtQuatRotate(q, &zAxis, RAD2DEG(this->upperArmOrient.theta), rwCOMBINEPOSTCONCAT);
-		this->ped->bfFlagsI |= 0x20;
-	}else{
-		RwFrame *f = this->ped->frames[PED_UPPERARMR]->frame;
-		pos = f->modelling.pos;
+	RwV3d rightVector = { 0.0f, 0.0f, 1.0f };
+	RwV3d forwardVector = { 1.0f, 0.0f, 0.0f };
 
-		mat = CPedIK::GetWorldMatrix((RwFrame*)f->object.parent, RwMatrixCreate());
-		vec2.x = mat->right.z;
-		vec2.y = mat->up.z;
-		vec2.z = mat->at.z;
-		RwMatrixDestroy(mat);
-
-		RwMatrixRotate(&f->modelling, &vec1, RAD2DEG(this->upperArmOrient.theta), rwCOMBINEPOSTCONCAT);
-		RwMatrixRotate(&f->modelling, &vec2, RAD2DEG(this->upperArmOrient.phi), rwCOMBINEPOSTCONCAT);
-		f->modelling.pos = pos;
+	float uaYaw, uaPitch;
+#ifdef PED_SKIN
+	if(IsClumpSkinned(m_pPed->m_pRwClump)){
+		uaYaw = targetYaw;
+		uaPitch = targetPitch + DEGTORAD(10.0f);
+	}else
+#endif
+	{
+		uaYaw = targetYaw - m_sTorso.m_fYaw - DEGTORAD(15.0f);
+		uaPitch = CGeneral::LimitRadianAngle(targetPitch - pitch);
 	}
-	return ret;
+	eLimbMoveStatus uaStatus = (eLimbMoveStatus)MoveLimb(m_sUpperArm, uaYaw, uaPitch, ms_upperArmInfo);
+	if (uaStatus == ANGLES_SET_EXACTLY) {
+		bGunPointedSuccessfully = true;
+		result = true;
+	}
+
+#ifdef PED_SKIN
+	// this code is completely missing on xbox & android, but we can keep it with the check
+	if(!IsClumpSkinned(m_pPed->m_pRwClump))
+#endif
+	if (uaStatus == ANGLES_SET_TO_MAX) {
+		float laYaw = uaYaw - m_sUpperArm.m_fYaw;
+
+		eLimbMoveStatus laStatus;
+		if (laYaw > 0.0f)
+			laStatus = (eLimbMoveStatus)MoveLimb(m_sLowerArm, laYaw, -DEGTORAD(45.0f), ms_lowerArmInfo);
+		else
+			laStatus = (eLimbMoveStatus)MoveLimb(m_sLowerArm, laYaw, 0.0f, ms_lowerArmInfo);
+
+		if (laStatus == ANGLES_SET_EXACTLY) {
+			bGunPointedSuccessfully = true;
+			result = true;
+		}
+
+#ifdef PED_SKIN // adi: added this
+		if (IsClumpSkinned(m_pPed->m_pRwClump))
+		{
+			RtQuat* q = &m_pPed->m_apFrames[PED_UPPERARMR]->m_pAnimFrame->q;
+			RtQuatRotatePS(q, &YaxisIK, RADTODEG(-m_sLowerArm.m_fYaw), rwCOMBINEPOSTCONCAT);
+			RtQuatRotatePS(q, &XaxisIK, RADTODEG(m_sLowerArm.m_fPitch), rwCOMBINEPOSTCONCAT);
+			m_pPed->bDontAcceptIKLookAts = true;
+		}
+		else
+#endif // PED_SKIN
+		{
+			RwFrame* child = GetFirstChildPS(m_pPed->m_apFrames[PED_UPPERARMR]->m_pFrame);
+			RwV3d pos = RwFrameGetMatrix(child)->pos;
+			RwMatrixRotate(RwFrameGetMatrix(child), &forwardVector, RADTODEG(m_sLowerArm.m_fPitch), rwCOMBINEPOSTCONCAT);
+			RwMatrixRotate(RwFrameGetMatrix(child), &rightVector, RADTODEG(-m_sLowerArm.m_fYaw), rwCOMBINEPOSTCONCAT);
+			RwFrameGetMatrix(child)->pos = pos;
+		}
+	}
+
+#ifdef PED_SKIN
+	if(IsClumpSkinned(m_pPed->m_pRwClump)){
+		RtQuat *q = &m_pPed->m_apFrames[PED_UPPERARMR]->m_pAnimFrame->q;
+		RtQuatRotatePS(q, &XaxisIK, RADTODEG(m_sUpperArm.m_fYaw), rwCOMBINEPOSTCONCAT);
+		RtQuatRotatePS(q, &ZaxisIK, RADTODEG(m_sUpperArm.m_fPitch), rwCOMBINEPOSTCONCAT);
+		m_pPed->bDontAcceptIKLookAts = true;
+	}else
+#endif
+	{
+		RwFrame *frame = m_pPed->m_apFrames[PED_UPPERARMR]->m_pFrame;
+		// with PED_SKIN we're also getting upVector here
+		RwV3d pos = RwFrameGetMatrix(frame)->pos;
+		RwMatrixRotate(RwFrameGetMatrix(frame), &rightVector, RADTODEG(m_sUpperArm.m_fPitch), rwCOMBINEPOSTCONCAT);
+		RwMatrixRotate(RwFrameGetMatrix(frame), &upVector, RADTODEG(m_sUpperArm.m_fYaw), rwCOMBINEPOSTCONCAT);
+		RwFrameGetMatrix(frame)->pos = pos;
+	}
+	return result;
 }
 
-byte &camIdx = *(byte*)0x6FAD6E;
-byte *TheCamera = (byte*)0x6FACF8;
-
-struct CCam
-{
-	bool Using3rdPersonMouseCam(void);
-};
-
-WRAPPER bool CCam::Using3rdPersonMouseCam(void) { EAXJMP(0x457460); }
-
 bool
-CPedIK::PointGunInDirection(float phi, float theta)
+CPedIKPS::PointGunInDirection(float targetYaw, float targetPitch)
 {
-	bool ret = true;
-	char flag = 0;
-	phi = CGeneral__LimitRadianAngle(phi - this->ped->fRotationCur);
-	this->flags &= ~1;
-	this->flags |= 2;
-	if(this->flags & 4){
-		flag = this->PointGunInDirectionUsingArm(phi, theta);
-		phi = CGeneral__LimitRadianAngle(phi - this->ped->fRotationCur);
+	bool result = true;
+	bool armPointedToGun = false;
+	targetYaw = CGeneral::LimitRadianAngle(targetYaw - m_pPed->GetForward().Heading());
+	bGunPointedSuccessfully = false;
+	bLookaroundHeadOnly = true;
+	if (bAimsWithArm) {
+#ifdef FIX_BUGS
+		targetPitch *= 0.5f; // adi: too quick with the following fix
+#endif // FIX_BUGS
+		armPointedToGun = PointGunInDirectionUsingArm(targetYaw, targetPitch);
+		targetYaw = CGeneral::LimitRadianAngle(targetYaw - (m_sUpperArm.m_fYaw + m_sLowerArm.m_fYaw));
 	}
-	if(flag){
-		if(this->flags & 4 && this->torsoOrient.phi * this->upperArmOrient.phi < 0.0f)
-			CPedIK::MoveLimb(&this->torsoOrient, 0.0f, this->torsoOrient.theta, CPedIK::ms_torsoInfo);
-	}else{
-/*		// WTF does that even do?
-		float alpha, beta;
-		RwMatrix *mat = CPedIK::GetWorldMatrix((RwFrame*)this->ped->frames[PED_Supperarmr]->frame->object.parent,
-		                                       RwMatrixCreate());
-		CPedIK::ExtractYawAndPitchWorld(mat, &alpha, &beta);
-		RwMatrixDestroy(mat);
-*/
-		flag = CPedIK::MoveLimb(&this->torsoOrient, phi, theta, CPedIK::ms_torsoInfo);
-		if(flag){
-			if(flag == 2)
-				this->flags |= 1;
+
+#ifndef FIX_BUGS // adi: this is totally broken (torso position gets stuck when aiming one handed weapons)
+	if (armPointedToGun) {
+		if (bAimsWithArm && m_sTorso.m_fYaw * m_sUpperArm.m_fYaw < 0.0f)
+			MoveLimb(m_sTorso, 0.0f, m_sTorso.m_fPitch, ms_torsoInfo);
+	}
+	else
+#endif
+	{
+		// Unused code
+		RwMatrix *matrix;
+		float yaw, pitch;
+#ifdef PED_SKIN
+		if(IsClumpSkinned(m_pPed->m_pRwClump)){
+			matrix = RwMatrixCreate();
+			*matrix = *GetComponentMatrix(m_pPed, PED_UPPERARMR);
+			ExtractYawAndPitchWorld(matrix, &yaw, &pitch);
+			RwMatrixDestroy(matrix);
 		}else
-			ret = 0;
+#endif
+		{
+			matrix = GetWorldMatrix(RwFrameGetParent(m_pPed->m_apFrames[PED_UPPERARMR]->m_pFrame), RwMatrixCreate());
+			ExtractYawAndPitchWorld(matrix, &yaw, &pitch);
+			RwMatrixDestroy(matrix);
+		}
+		//
+
+		if (bAimsWithArm) {
+			if (targetPitch > 0.0f)
+				targetPitch = Max(targetPitch - Abs(targetYaw), 0.0f);
+			else
+				targetPitch = Min(targetPitch + Abs(targetYaw), 0.0f);
+		}
+		eLimbMoveStatus status = (eLimbMoveStatus)MoveLimb(m_sTorso, targetYaw, targetPitch, ms_torsoInfo);
+		if (status == ANGLES_SET_TO_MAX)
+			result = false;
+		else if (status == ANGLES_SET_EXACTLY)
+			bGunPointedSuccessfully = true;
 	}
-	flag = this->flags & 4 && ((CCam*)(TheCamera + 420 * camIdx + 420))->Using3rdPersonMouseCam();
-	this->RotateTorso(this->ped->frames[PED_TORSO], &this->torsoOrient, flag);
-	return ret;
+
+	if ((CCamEx(TheCamera.m_asCams[TheCamera.m_nActiveCam])).Using3rdPersonMouseCam() && bAimsWithArm)
+		RotateTorso(m_pPed->m_apFrames[PED_TORSO], &m_sTorso, true);
+	else
+		RotateTorso(m_pPed->m_apFrames[PED_TORSO], &m_sTorso, false);
+
+	return result;
 }
 
 void
 pedikhooks(void)
 {
-	InjectHook(0x4ED0F0, &CPedIK::GetComponentPosition, PATCH_JUMP);
-	InjectHook(0x4ED620, &CPedIK::LookInDirection, PATCH_JUMP);
-	InjectHook(0x4ED810, &CPedIK::RestoreLookAt, PATCH_JUMP);
-	InjectHook(0x4EDDB0, &CPedIK::RotateTorso, PATCH_JUMP);
-	InjectHook(0x4ED9B0, &CPedIK::PointGunInDirection, PATCH_JUMP);
-	InjectHook(0x4EDB20, &CPedIK::PointGunInDirectionUsingArm, PATCH_JUMP);
+	InjectHook(0x4ED0F0, &CPedIKPS::GetComponentPosition, PATCH_JUMP);
+	InjectHook(0x4ED620, &CPedIKPS::LookInDirection, PATCH_JUMP);
+	InjectHook(0x4ED810, &CPedIKPS::RestoreLookAt, PATCH_JUMP);
+	InjectHook(0x4EDDB0, &CPedIKPS::RotateTorso, PATCH_JUMP);
+	InjectHook(0x4ED9B0, &CPedIKPS::PointGunInDirection, PATCH_JUMP);
+	InjectHook(0x4EDB20, &CPedIKPS::PointGunInDirectionUsingArm, PATCH_JUMP);
 
 	//MemoryVP::Patch<BYTE>(0x4ED0F0, 0xcc);	// CPedIK::GetComponentPosition		done
 	//MemoryVP::Patch<BYTE>(0x4EDDB0, 0xcc);	// CPedIK::RotateTorso			done

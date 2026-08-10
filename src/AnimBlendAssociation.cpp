@@ -3,127 +3,106 @@
 
 int &CAnimBlendAssociation_VTable = *(int*)0x5EA02C;
 
-CAnimBlendAssociation::CAnimBlendAssociation(void) { ctor(); }
-CAnimBlendAssociation::CAnimBlendAssociation(CAnimBlendAssociation &a)
+CAnimBlendAssociationPS::CAnimBlendAssociationPS(void) { ctor(); }
+CAnimBlendAssociationPS::CAnimBlendAssociationPS(CAnimBlendAssociationPS &a)
 {
-	this->vtable = &CAnimBlendAssociation_VTable;
-	this->nodes = NULL;
-	this->blendAmount = 1.0f;
-	this->blendDelta = 0.0f;
-	this->currentTime = 0.0f;
-	this->speed = 1.0f;
-	this->timeStep = 0.0f;
-	this->callbackType = 0;
-	this->next = NULL;
-	this->prev = NULL;
+	ctor();
 	this->Init(a);
 }
 #ifdef ADAPTHIERARCHY
-CAnimBlendAssociation::CAnimBlendAssociation(CAnimBlendAssociation &a, RpClump *clump)
+CAnimBlendAssociationPS::CAnimBlendAssociationPS(CAnimBlendAssociationPS &a, RpClump *clump)
 {
-	this->vtable = &CAnimBlendAssociation_VTable;
-	this->nodes = NULL;
-	this->blendAmount = 1.0f;
-	this->blendDelta = 0.0f;
-	this->currentTime = 0.0f;
-	this->speed = 1.0f;
-	this->timeStep = 0.0f;
-	this->callbackType = 0;
-	this->next = NULL;
-	this->prev = NULL;
+	ctor();
 	this->CopyForClump(a, clump);
 }
 #endif
-CAnimBlendAssociation::~CAnimBlendAssociation(void) { dtor(); }
+CAnimBlendAssociationPS::~CAnimBlendAssociationPS(void) { dtor(); }
 
 void
-CAnimBlendAssociation::ctor(void)
+CAnimBlendAssociationPS::ctor(void)
 {
 	this->vtable = &CAnimBlendAssociation_VTable;
-	this->nodes = NULL;
-	this->blendAmount = 1.0f;
-	this->blendDelta = 0.0f;
-	this->currentTime = 0.0f;
-	this->speed = 1.0f;
-	this->timeStep = 0.0f;
-	this->animId = -1;
-	this->flags = 0;
-	this->callbackType = 0;
-	this->next = NULL;
-	this->prev = NULL;
+	nodes = nil;
+	blendAmount = 1.0f;
+	blendDelta = 0.0f;
+	currentTime = 0.0f;
+	speed = 1.0f;
+	timeStep = 0.0f;
+	animId = -1;
+	flags = 0;
+	callbackType = CB_NONE;
+	link.Init();
 }
 
 void
-CAnimBlendAssociation::dtor(void)
+CAnimBlendAssociationPS::dtor(void)
 {
 	this->vtable = &CAnimBlendAssociation_VTable;	//?
-	if(this->prev)
-		*(void**)this->prev = this->next;
-	if(this->next)
-		*((void**)this->next + 1) = this->prev;
-	this->next = 0;
-	this->prev = 0;
+	FreeAnimBlendNodeArray();
+	link.Remove();
 }
 
 void
-CAnimBlendAssociation::Init(RpClump *clump, CAnimBlendHierarchy *anim)
+CAnimBlendAssociationPS::Init(RpClump* clump, CAnimBlendHierarchyPS* hier)
 {
-	CAnimBlendClumpData *clumpData = *RWPLUGINOFFSET(CAnimBlendClumpData*, clump, ClumpOffset);
-	this->numNodes = clumpData->numFrames;
-	this->AllocateAnimBlendNodeArray(this->numNodes);
-	for(int i = 0; i < this->numNodes; i++)
-		this->nodes[i].blendAssoc = this;
-	this->hierarchy = anim;
-	AnimBlendFrameData *frameData;
-	for(int i = 0; i < anim->numSequences; i++){
-		CAnimBlendSequence *seq = &anim->blendSequences[i];
-		frameData = RpAnimBlendClumpFindFrame(clump, seq->name);
-		if(frameData && seq->numFrames > 0)
-			this->nodes[frameData - clumpData->frames].sequence = seq;
+	int i;
+	AnimBlendFrameData *frame;
+
+	CAnimBlendClumpDataPS *clumpData = *RPANIMBLENDCLUMPDATA(clump);
+	numNodes = clumpData->numFrames;
+	AllocateAnimBlendNodeArray(numNodes);
+	for(i = 0; i < numNodes; i++)
+		nodes[i].association = this;
+	hierarchy = hier;
+
+	// Init every node from a sequence and a Clump frame
+	// NB: This is where the order of nodes is defined
+	for(i = 0; i < hier->numSequences; i++){
+		CAnimBlendSequencePS *seq = &hier->sequences[i];
+		frame = RpAnimBlendClumpFindFramePS(clump, seq->name);
+		if(frame && seq->numFrames > 0)
+			nodes[frame - clumpData->frames].sequence = seq;
 	}
 }
 
 void
-CAnimBlendAssociation::Init(CAnimBlendAssociation &anim)
+CAnimBlendAssociationPS::Init(CAnimBlendAssociationPS& assoc)
 {
-	this->hierarchy = anim.hierarchy;
-	this->numNodes = anim.numNodes;
-	this->flags = anim.flags;
-	this->animId = anim.animId;
-	this->AllocateAnimBlendNodeArray(this->numNodes);
-	for(int i = 0; i < this->numNodes; i++){
-		this->nodes[i].theta0 = anim.nodes[i].theta0;
-		this->nodes[i].theta1 = anim.nodes[i].theta1;
-		this->nodes[i].frame0 = anim.nodes[i].frame0;
-		this->nodes[i].frame1 = anim.nodes[i].frame1;
-		this->nodes[i].time = anim.nodes[i].time;
-		this->nodes[i].sequence = anim.nodes[i].sequence;
-		this->nodes[i].blendAssoc = this;
+	int i;
+
+	hierarchy = assoc.hierarchy;
+	numNodes = assoc.numNodes;
+	flags = assoc.flags;
+	animId = assoc.animId;
+	AllocateAnimBlendNodeArray(numNodes);
+	for(i = 0; i < numNodes; i++){
+		nodes[i] = assoc.nodes[i];
+		nodes[i].association = this;
 	}
 }
 
 #ifdef ADAPTHIERARCHY
 // Copy the BlendAssoc in such a way that it can work with a different frame hierarchy
 void
-CAnimBlendAssociation::CopyForClump(CAnimBlendAssociation &anim, RpClump *clump)
+CAnimBlendAssociationPS::CopyForClump(CAnimBlendAssociationPS &anim, RpClump *clump)
 {
-	CAnimBlendClumpData *clumpData = *RWPLUGINOFFSET(CAnimBlendClumpData*, clump, ClumpOffset);
+	CAnimBlendClumpDataPS *clumpData = *RWPLUGINOFFSET(CAnimBlendClumpDataPS*, clump, ClumpOffset);
 
 	this->hierarchy = anim.hierarchy;
 	this->numNodes = clumpData->numFrames;
 	this->flags = anim.flags;
 	this->animId = anim.animId;
-	this->nodes = (CAnimBlendNode*)RwMallocAlign((sizeof(CAnimBlendNode)*this->numNodes + 0x3F)&~0x3F, 64);
+	this->nodes = (CAnimBlendNodePS*)RwMallocAlign((sizeof(CAnimBlendNodePS)*this->numNodes + 0x3F)&~0x3F, 64);
 	for(int i = 0; i < this->numNodes; i++){
 		this->nodes[i].Init();
-		this->nodes[i].blendAssoc = this;
+		this->nodes[i].association = this;
 	}
 
-	CAnimBlendHierarchy *hier = anim.hierarchy;
+	CAnimBlendHierarchyPS *hier = anim.hierarchy;
 	AnimBlendFrameData *frameData;
 	for(int i = 0; i < anim.hierarchy->numSequences; i++){
-		CAnimBlendSequence *seq = &anim.hierarchy->blendSequences[i];
-		frameData = RpAnimBlendClumpFindFrame(clump, seq->name);
+		CAnimBlendSequencePS *seq = &anim.hierarchy->sequences[i];
+		frameData = RpAnimBlendClumpFindFramePS(clump, seq->name);
 		if(frameData && seq->numFrames > 0){
 			int n = frameData - clumpData->frames;
 			this->nodes[n].sequence = seq;
@@ -133,81 +112,76 @@ CAnimBlendAssociation::CopyForClump(CAnimBlendAssociation &anim, RpClump *clump)
 #endif
 
 void
-CAnimBlendAssociation::AllocateAnimBlendNodeArray(int n)
+CAnimBlendAssociationPS::AllocateAnimBlendNodeArray(int n)
 {
-	this->nodes = (CAnimBlendNode*)RwMallocAlign((sizeof(CAnimBlendNode)*this->numNodes + 0x3F)&~0x3F, 64);
+	this->nodes = (CAnimBlendNodePS*)RwMallocAlign((sizeof(CAnimBlendNodePS)*this->numNodes + 0x3F)&~0x3F, 64);
 	for(int i = 0; i < this->numNodes; i++)
 		this->nodes[i].Init();
 }
 
 void
-CAnimBlendAssociation::FreeAnimBlendNodeArray(void)
+CAnimBlendAssociationPS::FreeAnimBlendNodeArray(void)
 {
-	RwFreeAlign(this->nodes);
+	assert(nodes != nil);
+	RwFreeAlign(nodes);
 }
 
 void
-CAnimBlendAssociation::SetCurrentTime(float time)
+CAnimBlendAssociationPS::SetCurrentTime(float time)
 {
-	for(this->currentTime = time;
-	    this->currentTime >= this->hierarchy->totalLength;
-	    this->currentTime -= this->hierarchy->totalLength)
-		if(!(this->flags & 2))
+	int i;
+
+	for(currentTime = time; currentTime >= hierarchy->totalLength; currentTime -= hierarchy->totalLength)
+		if(!IsRepeating())
 			return;
-	CAnimManager::UncompressAnimation(this->hierarchy);
-	for(int i = 0; i < this->numNodes; i++)
-		if(this->nodes[i].sequence)
-			this->nodes[i].FindKeyFrame(this->currentTime);
+	CAnimManagerPS::UncompressAnimation(hierarchy);
+	for(i = 0; i < numNodes; i++)
+		if(nodes[i].sequence)
+			nodes[i].FindKeyFrame(currentTime);
 }
 
 void
-CAnimBlendAssociation::SyncAnimation(CAnimBlendAssociation *anim)
+CAnimBlendAssociationPS::SyncAnimation(CAnimBlendAssociationPS *anim)
 {
 	this->SetCurrentTime(anim->currentTime / anim->hierarchy->totalLength * this->hierarchy->totalLength);
 }
 
-CAnimBlendNode*
-CAnimBlendAssociation::GetNode(int i)
+void
+CAnimBlendAssociationPS::Start(float time)
 {
-	return &this->nodes[i];
+	flags |= ASSOC_RUNNING;
+	SetCurrentTime(time);
 }
 
 void
-CAnimBlendAssociation::Start(float time)
+CAnimBlendAssociationPS::SetBlend(float amount, float delta)
 {
-	this->flags |= 1;
-	this->SetCurrentTime(time);
+	blendAmount = amount;
+	blendDelta = delta;
 }
 
 void
-CAnimBlendAssociation::SetBlend(float blendAmount, float blendDelta)
+CAnimBlendAssociationPS::SetDeleteCallback(void (*cb)(CAnimBlendAssociationPS*, void*), void* arg)
 {
-	this->blendAmount = blendAmount;
-	this->blendDelta = blendDelta;
+	callbackType = CB_DELETE;
+	callback = cb;
+	callbackArg = arg;
 }
 
 void
-CAnimBlendAssociation::SetDeleteCallback(void (*callback)(CAnimBlendAssociation*, void*), void *arg)
+CAnimBlendAssociationPS::SetFinishCallback(void (*cb)(CAnimBlendAssociationPS*, void*), void* arg)
 {
-	this->callbackType = 2;
-	this->callback = callback;
-	this->callbackArg = arg;
+	callbackType = CB_FINISH;
+	callback = cb;
+	callbackArg = arg;
 }
 
 void
-CAnimBlendAssociation::SetFinishCallback(void (*callback)(CAnimBlendAssociation*, void*), void *arg)
-{
-	this->callbackType = 1;
-	this->callback = callback;
-	this->callbackArg = arg;
-}
-
-void
-CAnimBlendAssociation::dtor2(char flag)
+CAnimBlendAssociationPS::dtor2(char flag)
 {
 	if(this)
 		if(flag & 2)
-			destroy_array(this, &CAnimBlendAssociation::dtor);
+			destroy_array(this, &CAnimBlendAssociationPS::dtor);
 		else{
 			dtor();
 			if(flag & 1)
@@ -215,54 +189,59 @@ CAnimBlendAssociation::dtor2(char flag)
 		}
 }
 
-void
-CAnimBlendAssociation::UpdateTime(float f1, float f2)
+bool
+CAnimBlendAssociationPS::UpdateTime(float timeDelta, float relSpeed)
 {
-	if((this->flags & 1) == 0)
-		return;
-	this->timeStep = (this->flags & 0x20 ? f2 * this->hierarchy->totalLength : this->speed) * f1;
-	this->currentTime += this->timeStep;
-	if(this->currentTime >= this->hierarchy->totalLength){
-		if(this->flags & 2)
-			this->currentTime -= this->hierarchy->totalLength;
+	if(!IsRunning())
+		return true;
+
+	timeStep = (flags & ASSOC_MOVEMENT ? relSpeed*hierarchy->totalLength : speed) * timeDelta;
+	currentTime += timeStep;
+
+	if(currentTime >= hierarchy->totalLength){
+		// Ran past end
+
+		if(IsRepeating())
+			currentTime -= hierarchy->totalLength;
 		else{
-			this->currentTime = this->hierarchy->totalLength;
-			this->flags &= ~1;
-			if(this->flags & 8){
-				this->flags |= 4;
-				this->blendDelta = -4.0f;
+			currentTime = hierarchy->totalLength;
+			flags &= ~ASSOC_RUNNING;
+			if(flags & ASSOC_FADEOUTWHENDONE){
+				flags |= ASSOC_DELETEFADEDOUT;
+				blendDelta = -4.0f;
 			}
-			if(this->callbackType == 1){
-				this->callbackType = 0;
-				this->callback(this, this->callbackArg);
+			if(callbackType == CB_FINISH){
+				callbackType = CB_NONE;
+				callback(this, callbackArg);
 			}
 		}
 	}
+	return true;
 }
 
 bool
-CAnimBlendAssociation::UpdateBlend(float timeDelta)
+CAnimBlendAssociationPS::UpdateBlend(float timeDelta)
 {
-	this->blendAmount += this->blendDelta * timeDelta;
-	if(_isnan(this->blendAmount) || this->blendAmount > 0.0f || this->blendDelta >= 0.0f)
-		goto xyz;
-	this->blendAmount = 0.0f;
-	if(this->blendDelta < 0.0f)
-		this->blendDelta = 0.0f;
-	if(this->flags & 4){
-		if(this->callbackType == 1 || this->callbackType == 2)
-			this->callback(this, this->callbackArg);
-		if(this)
-			// destructor (dtor2)
-			(*(void(__thiscall**)(CAnimBlendAssociation*, int))this->vtable)(this, 1);
-		return 0;
-	}else{
-xyz:
-		if(this->blendAmount > 1.0f){
-			this->blendAmount = 1.0f;
-			if(this->blendDelta > 0.0f)
-				this->blendDelta = 0.0f;
+	blendAmount += blendDelta * timeDelta;
+
+	if(blendAmount <= 0.0f && blendDelta < 0.0f){
+		// We're faded out and are not fading in
+		blendAmount = 0.0f;
+		blendDelta = Max(0.0f, blendDelta);
+		if(flags & ASSOC_DELETEFADEDOUT){
+			if(callbackType == CB_FINISH || callbackType == CB_DELETE)
+				callback(this, callbackArg);
+			//delete this;
+			(*(void(__thiscall**)(CAnimBlendAssociationPS*, int))this->vtable)(this, 1);
+			return false;
 		}
-		return 1;
 	}
+
+	if(blendAmount > 1.0f){
+		// Maximally faded in, clamp values
+		blendAmount = 1.0f;
+		blendDelta = Min(0.0f, blendDelta);
+	}
+
+	return true;
 }
