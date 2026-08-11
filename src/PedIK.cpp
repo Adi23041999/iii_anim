@@ -413,10 +413,16 @@ CPedIKPS::PointGunInDirection(float targetYaw, float targetPitch)
 	bLookaroundHeadOnly = true;
 	if (bAimsWithArm) {
 #ifdef FIX_BUGS
-		targetPitch *= 0.5f; // adi: too quick with the following fix
-#endif // FIX_BUGS
+		targetPitch *= 0.5f; // adi: too quick with the following fixes
+#endif
 		armPointedToGun = PointGunInDirectionUsingArm(targetYaw, targetPitch);
-		targetYaw = CGeneral::LimitRadianAngle(targetYaw - (m_sUpperArm.m_fYaw + m_sLowerArm.m_fYaw));
+#ifdef FIX_BUGS
+		if (armPointedToGun)
+			targetYaw = 0.0f; // adi: just like the broken code
+		else
+#endif
+			targetYaw = CGeneral::LimitRadianAngle(targetYaw - (m_sUpperArm.m_fYaw + m_sLowerArm.m_fYaw));
+
 	}
 
 #ifndef FIX_BUGS // adi: this is totally broken (torso position gets stuck when aiming one handed weapons)
