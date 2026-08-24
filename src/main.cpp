@@ -140,6 +140,7 @@ dumpAnimGroups(void)
 }
 
 bool bLC01 = false;
+bool bStoriesAnims = false;
 
 void AttachRimPipeToRwObject_dummy(RwObject*){}
 void (*AttachRimPipeToRwObject)(RwObject *obj) = AttachRimPipeToRwObject_dummy;

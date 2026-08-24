@@ -52,6 +52,7 @@ void gtadelete(void*);
 void *gta_nw(int);
 
 extern bool bLC01;
+extern bool bStoriesAnims;
 
 // from skygfx for rim pipeline
 extern void (*AttachRimPipeToRwObject)(RwObject *obj);

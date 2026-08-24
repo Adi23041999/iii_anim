@@ -411,13 +411,15 @@ CPedIKPS::PointGunInDirection(float targetYaw, float targetPitch)
 	targetYaw = CGeneral::LimitRadianAngle(targetYaw - m_pPed->GetForward().Heading());
 	bGunPointedSuccessfully = false;
 	bLookaroundHeadOnly = true;
+
 	if (bAimsWithArm) {
 #ifdef FIX_BUGS
-		targetPitch *= 0.5f; // adi: too quick with the following fixes
+		if (!bLC01 && !bStoriesAnims)
+			targetPitch *= 0.5f; // adi: too quick with the following fixes
 #endif
 		armPointedToGun = PointGunInDirectionUsingArm(targetYaw, targetPitch);
 #ifdef FIX_BUGS
-		if (armPointedToGun)
+		if (armPointedToGun && !bLC01 && !bStoriesAnims)
 			targetYaw = 0.0f; // adi: just like the broken code
 		else
 #endif
@@ -425,13 +427,17 @@ CPedIKPS::PointGunInDirection(float targetYaw, float targetPitch)
 
 	}
 
-#ifndef FIX_BUGS // adi: this is totally broken (torso position gets stuck when aiming one handed weapons)
-	if (armPointedToGun) {
+	// adi: this is totally broken (torso position gets stuck when aiming one handed weapons)
+	// note that anims that use arm only work correctly (like stories anims in lc01)
+	if (armPointedToGun
+#ifdef FIX_BUGS
+		&& (bLC01 || bStoriesAnims)
+#endif
+		) {
 		if (bAimsWithArm && m_sTorso.m_fYaw * m_sUpperArm.m_fYaw < 0.0f)
 			MoveLimb(m_sTorso, 0.0f, m_sTorso.m_fPitch, ms_torsoInfo);
 	}
 	else
-#endif
 	{
 		// Unused code
 		RwMatrix *matrix;

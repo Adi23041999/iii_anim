@@ -5,6 +5,8 @@
 #include "CGame.h"
 #include "CParticle.h"
 #include "CTempColModels.h"
+#include "CWeaponInfo.h"
+#include "CTheScripts.h"
 
 typedef void(__thiscall* ProcessControl_t)(CPlayerPed* pPed);
 static ProcessControl_t CPlayerPed__ProcessControl = nullptr;
@@ -632,18 +634,21 @@ Fight(void)
 	CPedPS *ped = (CPedPS*)otherptr;
 	RwV3d *vec = (RwV3d*)(frameptr-0x1C);
 	int n = PED_HEAD;
-	switch (ped->m_nCurFightMove) { // LC01 mod // TODO: revert for vanilla?
-	case 1: case 6: case 10: case 11:
+	switch (ped->m_nCurFightMove) {
+	case 1: case 7: case 11:
 		n = PED_HANDR;
 		break;
-	case 4: case 7:
+	case 6:
 		n = PED_HANDL;
 		break;
-	case 8: case 9: case 12:
+	case 8: case 9: case 10: case 12:
 		n = PED_FOOTR;
 		break;
 	case 5:
 		n = PED_HEAD;
+		break;
+	case 4:
+		n = PED_LOWERLEGR;
 		break;
 	}
 	
@@ -1405,18 +1410,45 @@ pedhooks(void)
 			}
 		});
 	//InjectHook(0x4E6E81, Attack_hook2, PATCH_JUMP);	// one handed weapons
-	static auto CPed__Fight_Move = safetyhook::create_mid(0x4E8090, +[](SafetyHookContext& regs)
-		{
-			CPedPS* ped = (CPedPS*)regs.ebp;
-			CVector& touchingNodePos = *(CVector*)(regs.esp + 108);
-			if (IsClumpSkinned(ped->GetClump())) {
 
-				PedNode node = ped->GetFightMoveNode();
-				ped->TransformToNode(touchingNodePos, node);
-				regs.eip = 0x4E80B5;
+	plugin::Events::initScriptsEvent.after += []()
+		{
+			// need original patch for stories anims cleo compability
+
+			if (!bLC01 && CTheScripts::pActiveScripts) {
+				for (CRunningScript* sc = CTheScripts::pActiveScripts; sc; sc = sc->m_pNext) {
+					if (!stricmp(sc->m_szName, "III.Sto")) {
+						bStoriesAnims = true;
+						break;
+					}
+				}
 			}
-		});
-	//InjectHook(0x4E8026, Fight_hook, PATCH_JUMP);
+
+			if (bStoriesAnims)
+			{
+#if DEBUG
+				MessageBox(NULL, "III.StoriesAnims does not work in iii_anim debug mode", "Error", MB_ICONERROR | MB_OK);
+				abort();
+#endif
+				InjectHook(0x4E8026, Fight_hook, PATCH_JUMP);
+			}
+			else
+			{
+				static auto CPed__Fight_Move = safetyhook::create_mid(0x4E8026, +[](SafetyHookContext& regs)
+					{
+						CPedPS* ped = (CPedPS*)regs.ebp;
+						CVector& touchingNodePos = *(CVector*)(regs.esp + 108);
+						//touchingNodePos = CVector(0);
+						if (IsClumpSkinned(ped->GetClump())) {
+
+							PedNode node = ped->GetFightMoveNode();
+							ped->TransformToNode(touchingNodePos, node);
+							regs.eip = 0x4E80B5;
+						}
+					});
+			}
+		};
+
 	static auto CPed__StartFightDefend_BloodPos = safetyhook::create_mid(0x4E781A, +[](SafetyHookContext& regs)
 		{
 			CPedPS* ped = (CPedPS*)regs.ebp;
@@ -1497,33 +1529,37 @@ pedhooks(void)
 #ifdef FIREHEADFIXES
 	//VC stuff
 	/*************************************************/
-	static auto CPed_FightStrike_VC = safetyhook::create_mid(0x4E900C, +[](SafetyHookContext& regs)
+	static auto CPed_FightStrike_VC = safetyhook::create_mid(0x4E8FB1, +[](SafetyHookContext& regs)
 		{
 			CPedPS* ped = (CPedPS*)regs.ebp;
 			CPedPS* nearPed = *(CPedPS**)(regs.esp + 12);
-			if (!IsClumpSkinned(nearPed->GetClump()))
-				return;
+			//if (!IsClumpSkinned(nearPed->GetClump()))
+			//	return;
 
 			CVector& touchedNodePos = *(CVector*)(regs.ebx);
 			float& maxDistanceToBeat = *(float*)(regs.esp + 48);
 			CVector& attackDistance = *(CVector*)(regs.esp + 64);
 			bool& pedFound = *(bool*)(regs.esp + 20);
-
+			uint8& closestPedPiece = *(uint8*)(regs.esp + 32);
 			
 			float radius = tFightMoves[ped->m_nCurFightMove].m_fStrikeRadius;
 			CVector nearPedCentre;
 
 			// Have to animate a skinned clump because the initial col model is useless
-			CColModel* hisCol = ((CPedModelInfoPS*)CModelInfo::GetModelInfo(nearPed->GetModelIndex()))->AnimatePedColModelSkinnedWorld(nearPed->GetClump());
+			CColModel* hisCol = GetFightColModel(nearPed);
 
 			nearPed->GetBoundCentre(nearPedCentre);
 			CVector potentialAttackDistance = nearPedCentre - touchedNodePos;
 
 			// He can beat us
 			if (sq(maxDistanceToBeat) > potentialAttackDistance.MagnitudeSqr()) {
-
+				
 				for (int j = 0; j < hisCol->m_nNumOfSpheres; j++) {
-					attackDistance = hisCol->m_pSpheres[j].m_vecCenter;
+					if (bUseWorldCoordsForFight)
+						attackDistance = hisCol->m_pSpheres[j].m_vecCenter;
+					else
+						attackDistance = nearPed->GetPosition() + hisCol->m_pSpheres[j].m_vecCenter;
+
 					attackDistance -= touchedNodePos;
 					CColSphere *hisPieces = hisCol->m_pSpheres;
 					maxDistanceToBeat = hisPieces[j].m_fRadius + radius;
@@ -1532,6 +1568,7 @@ pedhooks(void)
 					if (sq(maxDistanceToBeat) > attackDistance.MagnitudeSqr()) {
 						//FightHitPed(nearPed, touchedNodePos, attackDistance, hisPieces[j].piece);
 						pedFound = 1;
+						closestPedPiece = (ePedPieceTypes)hisPieces[j].m_surface.flag;
 						break;
 					}
 				}
@@ -1540,8 +1577,48 @@ pedhooks(void)
 		});
 	//InjectHook(0x4E9065, FightStrikeHook, PATCH_JUMP);
 
-	InjectHook(0x55CADE, FireMeleeHook, PATCH_JUMP);
-	InjectHook(0x55CBE4, FireMeleeHook2, PATCH_JUMP);
+	static auto CWeapon__FireMelee_VC = safetyhook::create_mid(0x55CADE, +[](SafetyHookContext& regs)
+	{
+		CPedPS* ped = (CPedPS*)regs.ebx;
+		CColModel*& colModel = *(CColModel**)(regs.esp);
+		colModel = GetFightColModel(ped);
+
+		//regs.esi = (uintptr)GetFightColModel(nearPed);
+		regs.eip = 0x55CB10;
+	});
+	//InjectHook(0x55CADE, FireMeleeHook, PATCH_JUMP);
+
+	static auto CWeapon__FireMelee_VC2 = safetyhook::create_mid(0x55CBCD, +[](SafetyHookContext& regs)
+		{
+			CColModel* victimPedCol = *(CColModel**)(regs.esp);
+			CPedPS* ped = (CPedPS*)regs.ebx;
+			CWeaponInfo* info = (CWeaponInfo*)(regs.ebp);
+			CVector& victimPedPos = ped->GetPosition();
+			CVector& collisionDist = *(CVector*)(regs.esp + 76);
+			CVector& fireSource = **(CVector**)(regs.esp + 176);
+			bool& collided = *(bool*)(regs.esp + 28);
+
+			int32 s = 0;
+			while (s < victimPedCol->m_nNumOfSpheres)
+			{
+				CColSphere* sphere = &victimPedCol->m_pSpheres[s];
+
+				if (bUseWorldCoordsForFight)
+					collisionDist = sphere->m_vecCenter - fireSource;
+				else
+					collisionDist = victimPedPos + sphere->m_vecCenter - fireSource;
+
+				if (SQR(sphere->m_fRadius + info->m_fRadius) > collisionDist.MagnitudeSqr())
+				{
+					collided = true;
+					break;
+				}
+				s++;
+			}
+
+			regs.eip = 0x55CC66;
+		});
+	//InjectHook(0x55CBE4, FireMeleeHook2, PATCH_JUMP);
 	/*************************************************/
 #endif
 
