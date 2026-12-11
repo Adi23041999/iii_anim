@@ -72,6 +72,11 @@ CAnimBlendAssocGroupPS::CreateAssociations(const char *name)
 		assocList[i].Init(clump, anim);
 		RpClumpDestroy(clump);
 		assocList[i].animId = i;
+#ifdef VCASSOCGROUP
+		const int32 firstAnimId = CAnimManagerPS::ms_aAnimAssocGroupsEx[(uintptr)this].firstAnimId;
+		assocList[i].animId = firstAnimId + i;
+		//assocList[i].groupId = groupId; // used for replay only
+#endif
 	}
 	numAssociations = animBlock->animationCount;
 }
@@ -95,7 +100,12 @@ CAnimBlendAssocGroupPS::CreateAssociations(const char *blockName, RpClump *clump
 	numAssociations = 0;
 	for(i = 0; i < numAssocs; i++){
 		assocList[i].Init(clump, CAnimManagerPS::GetAnimation(animNames[i], animBlock));
+#ifdef VCASSOCGROUP
+		const int32 firstAnimId = CAnimManagerPS::ms_aAnimAssocGroupsEx[(uintptr)this].firstAnimId;
+		assocList[i].animId = firstAnimId + i;
+#else
 		assocList[i].animId = i;
+#endif
 	}
 	numAssociations = numAssocs;
 }
@@ -113,7 +123,17 @@ CAnimBlendAssocGroupPS::GetAnimation(const char *name)
 CAnimBlendAssociationPS*
 CAnimBlendAssocGroupPS::GetAnimation(uint i)
 {
+#ifdef VCASSOCGROUP
+	const tAnimBlendAssocGroupEx& ex = CAnimManagerPS::ms_aAnimAssocGroupsEx[(uintptr)this];
+	if ((int32)i - ex.firstAnimId < 0) {
+		std::string error = std::format("No animation id {} found in anim group {}.", i, ex.groupId);
+		MessageBox(NULL, error.c_str(), "Error", MB_OK);
+		abort();
+	}
+	return &assocList[i - ex.firstAnimId];
+#else
 	return &this->assocList[i];
+#endif
 }
 
 CAnimBlendAssociationPS*
@@ -133,8 +153,7 @@ CAnimBlendAssocGroupPS::CopyAnimation(const char *name)
 CAnimBlendAssociationPS*
 CAnimBlendAssocGroupPS::CopyAnimation(uint i)
 {
-	CAnimBlendAssociationPS *anim;
-	anim = &this->assocList[i];
+	CAnimBlendAssociationPS *anim = GetAnimation(i);
 	if(anim){
 		CAnimManagerPS::UncompressAnimation(anim->hierarchy);
 		CAnimBlendAssociationPS *copy = (CAnimBlendAssociationPS *)gta_nw(sizeof(CAnimBlendAssociationPS));
@@ -167,8 +186,7 @@ CAnimBlendAssociationPS*
 CAnimBlendAssocGroupPS::CopyAnimation(uint i, RpClump *clump)
 {
 #ifdef ADAPTHIERARCHY
-	CAnimBlendAssociationPS *anim;
-	anim = &this->assocList[i];
+	CAnimBlendAssociationPS* anim = GetAnimation(i);
 	if(anim){
 		CAnimManagerPS::UncompressAnimation(anim->hierarchy);
 		CAnimBlendAssociationPS *copy = (CAnimBlendAssociationPS *)gta_nw(sizeof(CAnimBlendAssociationPS));

@@ -59,7 +59,11 @@ CAnimBlendAssociationPS::Init(RpClump* clump, CAnimBlendHierarchyPS* hier)
 	// NB: This is where the order of nodes is defined
 	for(i = 0; i < hier->numSequences; i++){
 		CAnimBlendSequencePS *seq = &hier->sequences[i];
-		frame = RpAnimBlendClumpFindFramePS(clump, seq->name);
+		if (seq->boneTag == -1)
+			frame = RpAnimBlendClumpFindFramePS(clump, seq->name);
+		else
+			frame = RpAnimBlendClumpFindBonePS(clump, seq->boneTag);
+		//frame = RpAnimBlendClumpFindFramePS(clump, seq->name);
 		if(frame && seq->numFrames > 0)
 			nodes[frame - clumpData->frames].sequence = seq;
 	}

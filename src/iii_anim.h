@@ -40,6 +40,7 @@ typedef uintptr_t addr;
 constexpr uint32 BUILD_ID = 0x400;
 #define ADAPTHIERARCHY
 #define ASCII_STRCMP
+#define VCASSOCGROUP
 
 void pedhooks(void);
 void pedikhooks(void);
@@ -75,6 +76,10 @@ enum BoneTag {
 	BONE_Supperarml,
 	BONE_Slowerarml,
 	BONE_SLhand,
+
+	// lc01: extra
+	BONE_SRhandCh2 = 25,
+	BONE_SRhandCh2Ch1 = 26,
 };
 
 enum PedNode {
@@ -507,6 +512,7 @@ void RpAnimBlendClumpUpdateAnimationsPS(RpClump *clump, float timeDelta);
 CAnimBlendAssociationPS *RpAnimBlendClumpGetFirstAssociationPS(RpClump *clump);
 void RpAnimBlendAllocateDataPS(RpClump *clump);
 AnimBlendFrameData *RpAnimBlendClumpFindFramePS(RpClump *clump, const char *name);
+AnimBlendFrameData* RpAnimBlendClumpFindBonePS(RpClump* clump, uint32 boneTag);
 void RpAnimBlendClumpFillFrameArrayPS(RpClump *clump, AnimBlendFrameData **frames);
 void RpAnimBlendClumpInitPS(RpClump *);
 bool RpAnimBlendClumpIsInitializedPS(RpClump *clump);
@@ -797,6 +803,14 @@ public:
 	void CopyForClump(CAnimBlendAssociationPS &anim, RpClump *clump);
 };
 
+#ifdef VCASSOCGROUP
+struct tAnimBlendAssocGroupEx
+{
+	int32 firstAnimId = 0;
+	int32 groupId = -1;	// id of self in ms_aAnimAssocGroups
+};
+#endif // VCASSOCGROUP
+
 // complete
 class CAnimBlendAssocGroupPS
 {
@@ -888,7 +902,8 @@ public:
 	static CAnimBlendHierarchyPS *&ms_aAnimations;
 	static int &ms_numAnimBlocks;
 	static CAnimBlock *ms_aAnimBlocks;
-	static CAnimBlendAssocGroupPS *&ms_aAnimAssocGroups;
+	static CAnimBlendAssocGroupPS*& ms_aAnimAssocGroups;
+	static std::unordered_map<uintptr, tAnimBlendAssocGroupEx> ms_aAnimAssocGroupsEx;
 	static AnimAssocDefinitionPS *&ms_aAnimAssocDefinitions;	// 25
 	static CLinkListPS<CAnimBlendHierarchyPS*> &ms_animCache;
 };

@@ -8,7 +8,10 @@ CAnimBlock *CAnimManagerPS::ms_aAnimBlocks = (CAnimBlock*)0x6F01A0;
 CAnimBlendHierarchyPS *&CAnimManagerPS::ms_aAnimations = *(CAnimBlendHierarchyPS**)(0x4033C7 + 1);
 int &CAnimManagerPS::ms_numAnimBlocks = *(int*)0x885AF8;
 int &CAnimManagerPS::ms_numAnimations = *(int*)0x8E2DD4;
-CAnimBlendAssocGroupPS *&CAnimManagerPS::ms_aAnimAssocGroups = *(CAnimBlendAssocGroupPS**)0x8F583C;
+CAnimBlendAssocGroupPS*& CAnimManagerPS::ms_aAnimAssocGroups = *(CAnimBlendAssocGroupPS**)0x8F583C;
+#ifdef VCASSOCGROUP
+std::unordered_map<uintptr, tAnimBlendAssocGroupEx> CAnimManagerPS::ms_aAnimAssocGroupsEx = {};
+#endif
 CLinkListPS<CAnimBlendHierarchyPS*> &CAnimManagerPS::ms_animCache = *(CLinkListPS<CAnimBlendHierarchyPS*>*)0x9414DC;
 std::unordered_map<short, std::unordered_map<short, CVector>> weaponModelOffsets;
 
@@ -71,8 +74,12 @@ CAnimManagerPS::Shutdown(void)
 		anim.Shutdown();
 	}
 	ms_animCache.Shutdown();
-	if(CAnimManagerPS::ms_aAnimAssocGroups)
+	if(CAnimManagerPS::ms_aAnimAssocGroups) {
 		delete[] CAnimManagerPS::ms_aAnimAssocGroups;//destroy_array(CAnimManager::ms_aAnimAssocGroups, &CAnimBlendAssocGroup::dtor);
+#ifdef VCASSOCGROUP
+		CAnimManagerPS::ms_aAnimAssocGroupsEx.clear();
+#endif // VCASSOCGROUP
+	}
 }
 
 void
@@ -139,7 +146,8 @@ CAnimManagerPS::CreateAnimAssociation(int groupId, int animId, RpClump *clump)
 CAnimBlendAssociationPS*
 CAnimManagerPS::GetAnimAssociation(int groupId, int animId)
 {
-	return CAnimManagerPS::ms_aAnimAssocGroups[groupId].GetAnimation(animId);
+	CAnimBlendAssocGroupPS& group = CAnimManagerPS::ms_aAnimAssocGroups[groupId];
+	return group.GetAnimation(animId);
 }
 
 CAnimBlendAssociationPS*
@@ -259,11 +267,17 @@ CAnimManagerPS::LoadAnimFiles(void)
 		//RpClump *clump = (RpClump*)mi->CreateInstance();
 		RpClump* clump = ((RpClump * (__thiscall*)(void*)) (*(void***)model)[3])(model);
 		RpAnimBlendClumpInitPS(clump);
-		CAnimBlendAssocGroupPS *group = &ms_aAnimAssocGroups[i];
+		CAnimBlendAssocGroupPS* group = &ms_aAnimAssocGroups[i];
 		const AnimAssocDefinitionPS *def = &ms_aAnimAssocDefinitions[i];
+#ifdef VCASSOCGROUP
+		tAnimBlendAssocGroupEx groupEx;
+		groupEx.groupId = i;
+		groupEx.firstAnimId = def->animDescs[0].animId;
+		ms_aAnimAssocGroupsEx.emplace((uintptr)group, groupEx);
+#endif
 		group->CreateAssociations(def->blockName, clump, def->animNames, def->numAnims);
 		for(int32 j = 0; j < group->numAssociations; j++)
-			group->GetAnimation(j)->flags |= def->animDescs[j].flags;
+			group->GetAnimation(def->animDescs[j].animId)->flags |= def->animDescs[j].flags;
 #ifdef PED_SKIN
 		// forgot on xbox/android
 		if(IsClumpSkinned(clump))

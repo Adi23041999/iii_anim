@@ -137,11 +137,19 @@ ConvertBoneTag2BoneName(int tag)
 		"SRhand",
 		"Supperarml",
 		"Slowerarml",
-		"SLhand"
+		"SLhand",
+
+		// lc01: extra
+		"SRhandCh2",
+		"SRhandCh2Ch1"
 	};
-	if(tag > 15)
-		return NULL;
-	return names[tag];
+	if(tag <= 15)
+		return names[tag];
+	if (tag == BONE_SRhandCh2)
+		return "SRhandCh2";
+	if (tag == BONE_SRhandCh2Ch1)
+		return "SRhandCh2Ch1";
+	return NULL;
 }
 
 BoneTag
@@ -171,6 +179,13 @@ FrameFindByNameCBskin(AnimBlendFrameData *frame, void *arg)
 		pFrameDataFound = frame;
 }
 
+void
+FrameFindByBoneCB(AnimBlendFrameData* frame, void* arg)
+{
+	if (frame->m_nNodeId == (int32)(uintptr)arg)
+		pFrameDataFound = frame;
+}
+
 AnimBlendFrameData*
 RpAnimBlendClumpFindFramePS(RpClump *clump, const char *name)
 {
@@ -181,6 +196,14 @@ RpAnimBlendClumpFindFramePS(RpClump *clump, const char *name)
 	else
 #endif
 		(*RPANIMBLENDCLUMPDATA(clump))->ForAllFrames(FrameFindByNameCBnonskin, (void*)name);
+	return pFrameDataFound;
+}
+
+AnimBlendFrameData*
+RpAnimBlendClumpFindBonePS(RpClump* clump, uint32 boneTag)
+{
+	pFrameDataFound = nil;
+	(*RPANIMBLENDCLUMPDATA(clump))->ForAllFrames(FrameFindByBoneCB, (void*)boneTag);
 	return pFrameDataFound;
 }
 

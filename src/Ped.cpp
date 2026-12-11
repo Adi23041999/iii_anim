@@ -47,6 +47,11 @@ extern "C" __declspec(dllexport) RpAtomic *IIIAnimGetPedWeaponAtomic(CPedPS *ped
 	int pedid = CPools::GetPedRef(ped);
 	return weaponAtomics[pedid].m_pAtomic;
 }
+extern "C" __declspec(dllexport) void IIIAnimSetPedWeaponAtomic(CPedPS* ped, RpAtomic* atomic)
+{
+	int pedid = CPools::GetPedRef(ped);
+	weaponAtomics[pedid].m_pAtomic = atomic;
+}
 extern "C" __declspec(dllexport) void IIIAnimSetWeaponCanRender(CPedPS* ped, bool canRender)
 {
 	int pedid = CPools::GetPedRef(ped);
@@ -834,7 +839,7 @@ GetFightColModel(CPedPS* ped)
 	if (IsClumpSkinned(ped->GetClump()))
 	{
 #ifdef FIREHEADFIXES
-		bUseWorldCoordsForFight = true;
+		bUseWorldCoordsForFightStrike = true;
 		return ((CPedModelInfoPS*)CModelInfo::GetModelInfo(ped->m_nModelIndex))->AnimatePedColModelSkinnedWorld(ped->m_pRwClump);
 #else
 		return ((CPedModelInfoPS*)CModelInfo::GetModelInfo(ped->GetModelIndex()))->AnimatePedColModelSkinned(ped->GetClump());
@@ -1172,25 +1177,11 @@ PedNode CPedPS::GetFightMoveNode() const
 	if (bLC01)
 	{
 		switch (m_nCurFightMove) {
-		case FIGHTMOVE_STDPUNCH:
-		case FIGHTMOVE_PUNCHJAB:
-		case FIGHTMOVE_ROUNDHOUSE:
-		case FIGHTMOVE_BODYBLOW:
-			return PED_HANDR;
-			break;
-		case FIGHTMOVE_KNEE:
-		case FIGHTMOVE_PUNCHHOOK:
-			return PED_HANDL;
-			break;
-		case FIGHTMOVE_KICK:
-		case FIGHTMOVE_LONGKICK:
-		case FIGHTMOVE_GROUNDKICK:
-			return PED_FOOTR;
-			break;
-		case FIGHTMOVE_HEADBUTT:
-			return PED_HEAD;
-			break;
+		case 1: case 5: return PED_HANDL; // A1 A3
+		case 7: case 8: case 12: return PED_FOOTR; // B2 B3 Ground
+		case 6: return PED_HEAD; // B1
 		}
+		return PED_HANDR;
 	}
 	else
 	{
@@ -1555,7 +1546,7 @@ pedhooks(void)
 			if (sq(maxDistanceToBeat) > potentialAttackDistance.MagnitudeSqr()) {
 				
 				for (int j = 0; j < hisCol->m_nNumOfSpheres; j++) {
-					if (bUseWorldCoordsForFight)
+					if (bUseWorldCoordsForFightStrike)
 						attackDistance = hisCol->m_pSpheres[j].m_vecCenter;
 					else
 						attackDistance = nearPed->GetPosition() + hisCol->m_pSpheres[j].m_vecCenter;
@@ -1577,27 +1568,36 @@ pedhooks(void)
 		});
 	//InjectHook(0x4E9065, FightStrikeHook, PATCH_JUMP);
 
-	static auto CWeapon__FireMelee_VC = safetyhook::create_mid(0x55CADE, +[](SafetyHookContext& regs)
+	static auto CWeapon__FireMelee_VC = safetyhook::create_mid(0x55CAE5, +[](SafetyHookContext& regs)
 	{
 		CPedPS* ped = (CPedPS*)regs.ebx;
 		CColModel*& colModel = *(CColModel**)(regs.esp);
-		colModel = GetFightColModel(ped);
+		colModel = GetFightColModel2(ped);
+		CColModel*& colModel2 = *(CColModel**)(regs.esp);
+		assert(colModel == colModel2);
 
 		//regs.esi = (uintptr)GetFightColModel(nearPed);
 		regs.eip = 0x55CB10;
 	});
 	//InjectHook(0x55CADE, FireMeleeHook, PATCH_JUMP);
 
+	injector::MakeRangedNOP(0x55CBC7, 0x55CBCD); // removed sqr check
 	static auto CWeapon__FireMelee_VC2 = safetyhook::create_mid(0x55CBCD, +[](SafetyHookContext& regs)
 		{
 			CColModel* victimPedCol = *(CColModel**)(regs.esp);
 			CPedPS* ped = (CPedPS*)regs.ebx;
 			CWeaponInfo* info = (CWeaponInfo*)(regs.ebp);
 			CVector& victimPedPos = ped->GetPosition();
-			CVector& collisionDist = *(CVector*)(regs.esp + 76);
+			float& collisionDistX = *(float*)(regs.esp + 76);
+			float& collisionDistY = *(float*)(regs.esp + 80);
+			float& collisionDistZ = *(float*)(regs.esp + 84);
 			CVector& fireSource = **(CVector**)(regs.esp + 176);
 			bool& collided = *(bool*)(regs.esp + 28);
 
+			CColModel* col = GetFightColModel2(ped);
+			assert(victimPedCol == col);
+
+			CVector collisionDist = CVector(collisionDistX, collisionDistY, collisionDistZ);
 			int32 s = 0;
 			while (s < victimPedCol->m_nNumOfSpheres)
 			{
@@ -1607,7 +1607,8 @@ pedhooks(void)
 					collisionDist = sphere->m_vecCenter - fireSource;
 				else
 					collisionDist = victimPedPos + sphere->m_vecCenter - fireSource;
-
+				collisionDistX = collisionDist.x; collisionDistY = collisionDist.y; collisionDistZ = collisionDist.z;
+				
 				if (SQR(sphere->m_fRadius + info->m_fRadius) > collisionDist.MagnitudeSqr())
 				{
 					collided = true;
@@ -1628,7 +1629,7 @@ pedhooks(void)
 		{
 			CPedPS* ped = (CPedPS*)regs.ebp;
 			CVector& touchingNodePos = *(CVector*)(regs.esp + 108);
-			if (IsClumpSkinned(ped->GetClump())) {
+			if (!bLC01 && IsClumpSkinned(ped->GetClump())) {
 				if (ped->m_nCurFightMove == FIGHTMOVE_HEADBUTT)
 					touchingNodePos += 0.3f * ped->GetForward();
 			}

@@ -174,7 +174,7 @@ CClumpModelInfoPS::SetClump(RpClump *clump)
 		}
 		RpHAnimHierarchySetFlags(hier, (RpHAnimHierarchyFlag)(rpHANIMHIERARCHYUPDATEMODELLINGMATRICES|rpHANIMHIERARCHYUPDATELTMS));
 	}
-	if(strcmp(GetModelName(), "playerh") == 0){
+	if(!bLC01 && strcmp(GetModelName(), "playerh") == 0){
 		// playerh is incompatible with the xbox player skin
 		// so check if player model is skinned and only apply skin to head if it isn't
 		CPedModelInfo *body = (CPedModelInfo*)CModelInfo::GetModelInfo(MODEL_PLAYER);
@@ -285,7 +285,8 @@ CModelInfoPS::AddPedModel(int id)
 	CPedModelInfoPS *modelInfo;
 	modelInfo = &CModelInfoPS::ms_pedModelStore.objects[CModelInfoPS::ms_pedModelStore.numElements++];
 	modelInfo->clump = NULL;
-	CModelInfo::ms_modelInfoPtrs[id] = modelInfo;
+	CBaseModelInfo** modelInfoPtrs = injector::ReadMemory<CBaseModelInfo**>(0x4010E0 + 3, false);
+	modelInfoPtrs[id] = modelInfo;
 	return modelInfo;
 }
 
