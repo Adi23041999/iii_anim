@@ -51,10 +51,10 @@ CAnimManagerPS::Initialise(void)
 		if (line.compare(0, prefix.length(), prefix) == 0) {
 			line = line.substr(prefix.length());
 			short pedModelIndex = -1;
-			if (modelIndex < 0)
+			if (modelIndex < -1)
 				continue;
 			sscanf_s(line.c_str(), "%hd", &pedModelIndex);
-			if (pedModelIndex < 0)
+			if (pedModelIndex < -1)
 				continue;
 			auto& offset = weaponModelOffsets[modelIndex][pedModelIndex];
 			sscanf_s(line.c_str(), "%hd %f %f %f", &pedModelIndex, &offset.x, &offset.y, &offset.z);

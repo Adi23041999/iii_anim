@@ -59,6 +59,7 @@ CAnimBlendHierarchyPS::RemoveAnimSequences(void)
 	//this->numSequences = 0;
 
 	delete[] sequences;
+	sequences = nil;
 	numSequences = 0;
 }
 

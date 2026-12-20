@@ -285,8 +285,7 @@ CModelInfoPS::AddPedModel(int id)
 	CPedModelInfoPS *modelInfo;
 	modelInfo = &CModelInfoPS::ms_pedModelStore.objects[CModelInfoPS::ms_pedModelStore.numElements++];
 	modelInfo->clump = NULL;
-	CBaseModelInfo** modelInfoPtrs = injector::ReadMemory<CBaseModelInfo**>(0x4010E0 + 3, false);
-	modelInfoPtrs[id] = modelInfo;
+	CModelInfo::ms_modelInfoPtrs[id] = modelInfo;
 	return modelInfo;
 }
 

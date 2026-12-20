@@ -124,14 +124,19 @@ CAnimBlendAssociationPS*
 CAnimBlendAssocGroupPS::GetAnimation(uint i)
 {
 #ifdef VCASSOCGROUP
-	const tAnimBlendAssocGroupEx& ex = CAnimManagerPS::ms_aAnimAssocGroupsEx[(uintptr)this];
-	if ((int32)i - ex.firstAnimId < 0) {
-		std::string error = std::format("No animation id {} found in anim group {}.", i, ex.groupId);
+	auto it = CAnimManagerPS::ms_aAnimAssocGroupsEx.find((uintptr)this);
+	const int32 first = it != CAnimManagerPS::ms_aAnimAssocGroupsEx.end() ? it->second.firstAnimId : 0;
+	const int32 groupId = it != CAnimManagerPS::ms_aAnimAssocGroupsEx.end() ? it->second.groupId : -1;
+	const int32 idx = (int32)i - first;
+	if (idx < 0 || idx >= numAssociations) {
+		std::string error = std::format("No animation id {} found in anim group {} (valid {}..{}).",
+			i, groupId, first, first + numAssociations - 1);
 		MessageBox(NULL, error.c_str(), "Error", MB_OK);
 		abort();
 	}
-	return &assocList[i - ex.firstAnimId];
+	return &assocList[idx];
 #else
+	if (i >= (uint)numAssociations) { /* same message + abort */ }
 	return &this->assocList[i];
 #endif
 }

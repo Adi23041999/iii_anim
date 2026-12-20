@@ -122,7 +122,7 @@ void CPedPS::RenderEx()
 			mat = RpHAnimHierarchyGetMatrixArrayPS(hier)[idx];
 
 			auto offset = atomicData.m_vecRenderOffset;
-			if (offset.x > 0.0f && offset.y > 0.0f && offset.z > 0.0f) {
+			if (offset.x != 0.0f || offset.y != 0.0f || offset.z != 0.0f) {
 				offset = ToCVector(mat.right) * offset.x
 					+ ToCVector(mat.up) * offset.y
 					+ ToCVector(mat.at) * offset.z;
@@ -187,11 +187,16 @@ CPedPS::AddWeaponModel(int id)
 				RemoveWeaponModel(-1);
 			weaponAtomics[pedid].m_pAtomic = atomic;
 			weaponAtomics[pedid].m_vecRenderOffset = { 0.0f, 0.0f, 0.0f };
-			auto& it = weaponModelOffsets.find(id);
+			auto it = weaponModelOffsets.find(id);
 			if (it != weaponModelOffsets.end()) {
-				auto& it2 = it->second.find(m_nModelIndex);
+				auto it2 = it->second.find(m_nModelIndex);
 				if (it2 != it->second.end()) {
 					weaponAtomics[pedid].m_vecRenderOffset = it2->second;
+				} else {
+					it2 = it->second.find(-1);
+					if (it2 != it->second.end()) {
+						weaponAtomics[pedid].m_vecRenderOffset = it2->second;
+					}
 				}
 			}
 			if(id == MODEL_FINGERS)	// finger
@@ -680,7 +685,8 @@ Fight_hook(void)
 		frstor	[esp]
 		add	esp,108
 		popad
-		push	dword ptr 0x4E80B5
+		xor ebx, ebx
+		push	dword ptr 0x4E8BE8
 		retn
 	}
 }
@@ -1027,8 +1033,8 @@ void CSpecialFX__Update_Patch()
 		int pedid = CPools::GetPedRef((CPedPS*)FindPlayerPed());
 		
 		RpAtomic *atomic = weaponAtomics[pedid].m_pAtomic;
-
-		LookForBatCB((RwObject*)atomic, (void *)CModelInfo::GetModelInfo(MODEL_BASEBALL_BAT));
+		if (atomic)
+			LookForBatCB((RwObject*)atomic, (void *)CModelInfo::GetModelInfo(MODEL_BASEBALL_BAT));
 	}else
 		RwFrameForAllObjects(FindPlayerPed()->m_apFrames[PED_HANDR]->m_pFrame, LookForBatCB, (void*)CModelInfo::GetModelInfo(MODEL_BASEBALL_BAT));
 }
@@ -1434,7 +1440,8 @@ pedhooks(void)
 
 							PedNode node = ped->GetFightMoveNode();
 							ped->TransformToNode(touchingNodePos, node);
-							regs.eip = 0x4E80B5;
+							regs.ebx = 0;
+							regs.eip = 0x4E8BE8;
 						}
 					});
 			}
@@ -1479,6 +1486,11 @@ pedhooks(void)
 		{
 			weaponAtomics[CPools::GetPedRef(ped)] = CWeaponAtomicData();
 		};
+	plugin::Events::pedDtorEvent.before += [](CPed* ped)
+		{
+			ped->ClearWeapons(); // same as VC
+			weaponAtomics.erase(CPools::GetPedRef(ped));
+		};
 
 	// not CPed but what the hell
 
@@ -1522,6 +1534,7 @@ pedhooks(void)
 	/*************************************************/
 	static auto CPed_FightStrike_VC = safetyhook::create_mid(0x4E8FB1, +[](SafetyHookContext& regs)
 		{
+			FpuGuard fpu;
 			CPedPS* ped = (CPedPS*)regs.ebp;
 			CPedPS* nearPed = *(CPedPS**)(regs.esp + 12);
 			//if (!IsClumpSkinned(nearPed->GetClump()))
@@ -1582,8 +1595,9 @@ pedhooks(void)
 	//InjectHook(0x55CADE, FireMeleeHook, PATCH_JUMP);
 
 	injector::MakeRangedNOP(0x55CBC7, 0x55CBCD); // removed sqr check
-	static auto CWeapon__FireMelee_VC2 = safetyhook::create_mid(0x55CBCD, +[](SafetyHookContext& regs)
+	static auto CWeapon__FireMelee_VC2 = safetyhook::create_mid(0x55CC44, +[](SafetyHookContext& regs)
 		{
+			FpuGuard fpu;
 			CColModel* victimPedCol = *(CColModel**)(regs.esp);
 			CPedPS* ped = (CPedPS*)regs.ebx;
 			CWeaponInfo* info = (CWeaponInfo*)(regs.ebp);
@@ -1592,7 +1606,6 @@ pedhooks(void)
 			float& collisionDistY = *(float*)(regs.esp + 80);
 			float& collisionDistZ = *(float*)(regs.esp + 84);
 			CVector& fireSource = **(CVector**)(regs.esp + 176);
-			bool& collided = *(bool*)(regs.esp + 28);
 
 			CColModel* col = GetFightColModel2(ped);
 			assert(victimPedCol == col);
@@ -1611,13 +1624,15 @@ pedhooks(void)
 				
 				if (SQR(sphere->m_fRadius + info->m_fRadius) > collisionDist.MagnitudeSqr())
 				{
-					collided = true;
-					break;
+					regs.ecx = (uintptr)sphere;
+					regs.eip = 0x55CC49;
+					return;
 				}
 				s++;
 			}
 
-			regs.eip = 0x55CC66;
+			regs.eip = 0x55CC62;
+
 		});
 	//InjectHook(0x55CBE4, FireMeleeHook2, PATCH_JUMP);
 	/*************************************************/

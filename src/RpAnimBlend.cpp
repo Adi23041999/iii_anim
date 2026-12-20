@@ -59,13 +59,19 @@ RpAnimBlendClumpUpdateAnimationsPS(RpClump *clump, float timeDelta)
 		next = link->next;
 		CAnimBlendAssociationPS *assoc = CAnimBlendAssociationPS::FromLink(link);
 		if(assoc->UpdateBlend(timeDelta)){
-			CAnimManagerPS::UncompressAnimation(assoc->hierarchy);
-			updateData.nodes[i++] = assoc->GetNode(0);
-			if(assoc->flags & ASSOC_MOVEMENT){
-				totalLength += assoc->hierarchy->totalLength/assoc->speed * assoc->blendAmount;
-				totalBlend += assoc->blendAmount;
-			}else
-				updateData.foobar = 1;
+			if (assoc->hierarchy->sequences) {
+				CAnimManagerPS::UncompressAnimation(assoc->hierarchy);
+				if (i < 15)
+					updateData.nodes[i++] = assoc->GetNode(0);
+				if(assoc->flags & ASSOC_MOVEMENT){
+					totalLength += assoc->hierarchy->totalLength/assoc->speed * assoc->blendAmount;
+					totalBlend += assoc->blendAmount;
+				}else{
+					updateData.foobar = 1;
+				}
+			} else {
+				printf("anim %s is not loaded\n", assoc->hierarchy->name);
+			}
 		}
 	}
 	updateData.nodes[i] = nil;

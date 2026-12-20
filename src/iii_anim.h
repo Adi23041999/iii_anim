@@ -137,6 +137,13 @@ destroy_array(AT mem, FT f)
 	}
 }
 
+struct FpuGuard
+{
+	unsigned char state[108];
+	FpuGuard() { auto* p = state; __asm { mov eax, p } __asm { fnsave[eax] } }
+	~FpuGuard() { auto* p = state; __asm { mov eax, p } __asm { frstor[eax] } }
+};
+
 int gtastrcmp(const char *s1, const char *s2);
 int lcstrcmp(const char *s1, const char *s2);
 // Unlike usual string comparison functions, these don't care about greater or lesser

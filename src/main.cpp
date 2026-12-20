@@ -84,7 +84,7 @@ bool faststricmp(const char* str1, const char* str2)
 static RpAtomic*
 isSkinnedCb(RpAtomic *atomic, void *data)
 {
-	assert(atomic->geometry->object.type = rpGEOMETRY);
+	assert(atomic->geometry->object.type == rpGEOMETRY);
 	RpAtomic** pAtomic = (RpAtomic**)data;
 	if (*pAtomic)
 		return nil;	// already found one
